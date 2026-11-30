@@ -213,7 +213,8 @@ describe("pending -> transaction preserves every field", () => {
     const t = pendingToTxn(o, { date: "2026-01-10", qty: 10, price: 680 }, CTX);
     // Every carry key that has a value on the order must survive to the txn.
     for (const k of pendingCarryKeys()) {
-      if (k === "opcvm") continue; // conditional by design
+      // conditional by design: only set when true (each has its own test)
+      if (k === "opcvm" || k === "ipo") continue;
       expect(k in t, `carry key ${k} missing from executed txn`).toBe(true);
     }
     for (const k of ["date", "qty", "price"]) {
