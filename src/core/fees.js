@@ -91,6 +91,29 @@ export function calcBrokerFees(
   return brokerStockFees(gross, bk, vat, courtageOverride);
 }
 
+// ---- IPO subscription fees ----
+// Statement-exact breakdown of an IPO subscription's commissions: each
+// commission is rounded to the centime, and its VAT is computed on that
+// rounded amount and rounded separately - which is how broker statements
+// show it (a single rounding at the end is off by a centime on real cases).
+// No minimum and no fixed per-order fee. `ipo` = { interm, regl, bourse } (HT).
+// Returns [{ key, rate, ht, vat }] (all MAD, rounded).
+export function ipoFeeLines(gross, ipo, vat) {
+  const p = ipo || {};
+  return ["interm", "regl", "bourse"].map((key) => {
+    const rate = +p[key] || 0;
+    const ht = roundMoney(gross * rate);
+    return { key, rate, ht, vat: roundMoney(ht * vat) };
+  });
+}
+/** Total IPO subscription fees TTC (sum of ipoFeeLines, exact in centimes). */
+export function ipoFees(gross, ipo, vat) {
+  let cents = 0;
+  for (const l of ipoFeeLines(gross, ipo, vat))
+    cents += Math.round(l.ht * 100) + Math.round(l.vat * 100);
+  return cents / 100;
+}
+
 /** Flat OPCVM order surcharge (Attijari): opcvmOrder + VAT (~11 MAD). */
 export function opcvmSurcharge(brokers, vat) {
   const bk = (brokers && (brokers.attijari || brokers.Attijari)) || null;

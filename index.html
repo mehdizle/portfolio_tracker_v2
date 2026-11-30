@@ -2110,6 +2110,13 @@
                 style="width: 18px; height: 18px; margin-top: 6px"
             /></label>
             <label
+              data-tip="IPO subscription? Applies the IPO fees from Data &#x25B8; Fees (default 0.9% + VAT, no minimum, no fixed fee) instead of the broker's normal fees. Stock BUYs only; ignored for sells, dividends and funds."
+              >IPO?<input
+                type="checkbox"
+                id="tIpo"
+                style="width: 18px; height: 18px; margin-top: 6px"
+            /></label>
+            <label
               id="tFundNameWrap"
               data-tip="Display name for this ticker. For OPCVM funds it must match the name in the VL/fees import file so the importer can match by name (ISIN remembered on first import). For stocks it is just the label shown in tables."
               >Name<input
@@ -2542,6 +2549,13 @@
               >OPCVM?<input
                 type="checkbox"
                 id="pOpcvm"
+                style="width: 18px; height: 18px; margin-top: 6px"
+            /></label>
+            <label
+              data-tip="IPO subscription? The executed transaction gets the IPO fees from Data &#x25B8; Fees (default 0.9% + VAT, no minimum, no fixed fee) instead of the broker's normal fees. Stock BUYs only."
+              >IPO?<input
+                type="checkbox"
+                id="pIpo"
                 style="width: 18px; height: 18px; margin-top: 6px"
             /></label>
             <label
@@ -3377,6 +3391,65 @@
                     >
                       Save TPCVM
                     </button>
+                  </div>
+                </div>
+                <!-- GLOBAL: IPO subscription fees -->
+                <div
+                  style="
+                    margin-top: 16px;
+                    padding: 12px 14px;
+                    background: var(--panel2);
+                    border-radius: 10px;
+                    border: 1px solid var(--border);
+                  "
+                >
+                  <div class="fee-sub">
+                    IPO subscription fees
+                    <span class="mini"
+                      >&#x2014; applied to BUYs ticked &#x201C;IPO?&#x201D;, any
+                      broker</span
+                    >
+                  </div>
+                  <div class="mini" style="margin-top: 4px">
+                    Commissions set by the offering (HT, + VAT on each line), no
+                    minimum and no fixed fee. They replace the broker's normal
+                    fees. Check a new IPO's prospectus if its terms differ.
+                  </div>
+                  <div class="fee-fields" style="margin-top: 8px">
+                    <label
+                      data-tip="Commission d'interm&#xE9;diation (HT) on an IPO subscription."
+                      >Interm&#xE9;diation (%)
+                      <input type="text" id="fe_ipo_interm" placeholder="0.6%"
+                    /></label>
+                    <label
+                      data-tip="Commission de r&#xE8;glement/livraison (HT) on an IPO subscription."
+                      >R&#xE8;glement/livraison (%)
+                      <input type="text" id="fe_ipo_regl" placeholder="0.2%"
+                    /></label>
+                    <label
+                      data-tip="Commission Bourse de Casablanca (HT) on an IPO subscription."
+                      >Commission bourse (%)
+                      <input type="text" id="fe_ipo_bourse" placeholder="0.1%"
+                    /></label>
+                  </div>
+                  <div class="form-row" style="margin-top: 8px">
+                    <button
+                      class="btn sec2"
+                      id="saveIpoFeesBtn"
+                      style="font-size: 12px; padding: 5px 12px"
+                      data-tip="Save the IPO subscription commissions. Re-prices every BUY ticked IPO?."
+                    >
+                      Save IPO fees
+                    </button>
+                    <button
+                      class="btn sec2"
+                      id="resetIpoFeesBtn"
+                      style="font-size: 12px; padding: 5px 12px"
+                      data-tip="Restore the default IPO commissions (0.6% + 0.2% + 0.1% HT)."
+                    >
+                      Reset
+                    </button>
+                    <span class="mini" id="ipoFeeSaved"></span>
                   </div>
                 </div>
               </div>

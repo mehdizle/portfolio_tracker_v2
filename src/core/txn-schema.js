@@ -128,6 +128,19 @@ export const TXN_FIELDS = [
     },
   },
   {
+    // IPO subscription: a stock BUY ticked "IPO?" gets the offering's
+    // commissions (config IPO_DEFAULT / Data > Fees) instead of the broker's
+    // normal fees. Only stored when true (keeps ordinary rows unchanged).
+    key: "ipo",
+    csv: "ipo",
+    form: "tIpo",
+    kind: "checkbox",
+    default: false,
+    omitIf: (v) => !v,
+    toCsv: (v) => (v ? "yes" : ""),
+    fromCsv: (c) => (truthy(c) ? true : undefined),
+  },
+  {
     key: "broker",
     csv: "broker",
     form: "tBroker",

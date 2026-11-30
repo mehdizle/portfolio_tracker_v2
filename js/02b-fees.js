@@ -183,6 +183,28 @@ function peaStockFees(gross, fp) {
 function peaDivFees(gross, fp) {
   return __core.fees.peaDivFees(gross, fp || FP_PEA, vatRate());
 }
+// ---------- IPO subscription fees \u2014 editable & persisted ----------
+// Applied INSTEAD of the broker's fees to a stock BUY ticked "IPO?" (any
+// broker): { interm, regl, bourse } HT + VAT, each line rounded like a broker
+// statement, no minimum, no fixed fee. Defaults live in the tested core
+// (src/core/config.js IPO_DEFAULT). Stored separately from FP because the
+// broker-fee panel rewrites FP wholesale when you save a regular broker.
+const IPO_DEFAULT = __core.defaults.IPO_DEFAULT;
+let FP_IPO = (() => {
+  try {
+    const s = localStorage.getItem("casa_fees_ipo_v1");
+    if (s) return { ...IPO_DEFAULT, ...JSON.parse(s) };
+  } catch (e) {
+    console.warn(
+      "Could not load saved IPO fees (casa_fees_ipo_v1); using defaults.",
+      e,
+    );
+  }
+  return { ...IPO_DEFAULT };
+})();
+function saveFeesIpo() {
+  if (safeSetItem("casa_fees_ipo_v1", JSON.stringify(FP_IPO))) markSaved();
+}
 let DIVTAX = (() => {
   try {
     const s = localStorage.getItem("casa_divtax_v1");
