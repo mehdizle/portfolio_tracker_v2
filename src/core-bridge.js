@@ -24,6 +24,7 @@ import {
   FP_PEA_DEFAULT,
   BROKER_DEFAULTS,
   DIVTAX_DEFAULT,
+  IPO_DEFAULT,
 } from "./core/config.js";
 
 globalThis.__core = {
@@ -43,5 +44,11 @@ globalThis.__core = {
   valueHistory,
   signalMath,
   portfolioModel,
-  defaults: { FP_DEFAULT, FP_PEA_DEFAULT, BROKER_DEFAULTS, DIVTAX_DEFAULT },
+  defaults: {
+    FP_DEFAULT,
+    FP_PEA_DEFAULT,
+    BROKER_DEFAULTS,
+    DIVTAX_DEFAULT,
+    IPO_DEFAULT,
+  },
 };

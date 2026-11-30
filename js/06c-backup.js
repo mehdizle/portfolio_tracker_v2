@@ -4,6 +4,7 @@ const APP_LS_KEYS = [
   "casa_portfolio_txns_v1",
   "casa_fees_v1",
   "casa_fees_pea_v1",
+  "casa_fees_ipo_v1",
   "casa_divtax_v1",
   "casa_master_v1",
   "casa_divcal_v1",

@@ -1184,6 +1184,8 @@ function renderCash() {
           pea: o.pea,
           opcvm: o.opcvm,
           total: o.total,
+          broker: o.broker,
+          ipo: o.ipo,
         });
         pendingCost += Math.abs(rr.net) || 0;
       } catch (_e) {

@@ -23,6 +23,7 @@ function _coreCtx() {
     fp: FP,
     fpPea: FP_PEA,
     divtax: DIVTAX,
+    ipo: typeof FP_IPO !== "undefined" ? FP_IPO : __core.defaults.IPO_DEFAULT,
   };
 }
 
@@ -42,6 +43,7 @@ function _fifoSignature() {
       JSON.stringify(FP) +
       JSON.stringify(FP_PEA) +
       JSON.stringify(DIVTAX) +
+      JSON.stringify(typeof FP_IPO !== "undefined" ? FP_IPO : null) +
       JSON.stringify(typeof BROKERS !== "undefined" ? BROKERS : null) +
       "#";
   } catch (err) {
@@ -69,6 +71,8 @@ function _fifoSignature() {
       (t.total == null ? "" : t.total) +
       "|" +
       (t.broker || "") +
+      "|" +
+      (t.ipo ? 1 : 0) +
       ";";
   }
   s += "~M";

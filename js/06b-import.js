@@ -86,6 +86,10 @@ window.editTxn = function (i) {
     if (_nf) _nf.value = (M[t.ticker] && M[t.ticker].name) || "";
   }
   document.getElementById("tPea").checked = !!t.pea;
+  {
+    const _ipo = document.getElementById("tIpo");
+    if (_ipo) _ipo.checked = t.ipo === true;
+  }
   // Prefill the broker select so editing doesn't silently reset it to the
   // default. Use the stored broker, else the resolved fallback (txnBroker).
   {
@@ -116,6 +120,8 @@ document.getElementById("cancelEdit").onclick = () => {
   document.getElementById("tQty").value = "";
   document.getElementById("tPrice").value = "";
   document.getElementById("tTotal").value = "";
+  if (document.getElementById("tIpo"))
+    document.getElementById("tIpo").checked = false;
   document.getElementById("txnCalc").textContent = "";
 };
 
@@ -202,6 +208,7 @@ document.getElementById("dlTxnTemplate").onclick = () => {
     "# date=YYYY-MM-DD \u00B7 action=BUY/SELL/DIV \u00B7 pea=yes/no \u00B7 opcvm=yes/no (fund? auto-detected for known funds) \u00B7 total=OPCVM total TTC (optional, blank for stocks) \u00B7 qty=shares (or share count for DIV)  price=unit price MAD (or dividend/share for DIV)",
     "# broker=saham/attijari (optional). Blank -> auto: funds->attijari, stocks->saham. It sets the fee model, so fill it if you use a specific broker.",
     "# orderid=optional. Fills of ONE broker order (split executions) share the same Order ID so the per-order courtage minimum is charged once. Leave blank for single fills.",
+    "# ipo=yes for an IPO subscription BUY: the offering's fees (Data > Fees > IPO, default 0.9% + VAT, no minimum) replace the broker's normal fees. Blank for ordinary trades.",
     "# OPCVM funds: you can leave price BLANK and give total only \u2014 unit price is derived as total/qty on import (see FCP B row above).",
     "# Optional columns for auto-recorded dividends (exdate,eligbasis,auto) re-import automatically \u2014 you don't need to fill them by hand.",
   );

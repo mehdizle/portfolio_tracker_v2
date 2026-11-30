@@ -32,7 +32,7 @@ function ttcTipHTML(t, e) {
   const gross = t.price * t.qty;
   const manual = typeof t.total === "number" && t.total > 0;
   const _brokerName = (BROKERS[txnBroker(t)] || {}).name || txnBroker(t);
-  let h = `<div style="font-weight:700;margin-bottom:6px">${t.action} ${escapeHtml(t.ticker)} \u2014 ${t.pea ? "PEA" : "Regular"} \u00B7 ${escapeHtml(_brokerName)}</div>`;
+  let h = `<div style="font-weight:700;margin-bottom:6px">${t.action}${e && e.ipo ? " (IPO)" : ""} ${escapeHtml(t.ticker)} \u2014 ${t.pea ? "PEA" : "Regular"} \u00B7 ${escapeHtml(_brokerName)}</div>`;
   h += row(
     "Quantity \u00D7 Unit price",
     money(t.qty, t.qty % 1 ? 3 : 0) + " \u00D7 " + money(t.price),
@@ -109,6 +109,43 @@ function ttcTipHTML(t, e) {
       "<b>" + money(e.ttc) + "</b>",
     );
     h += row("Net cash", money(e.net) + " MAD", cls(e.net));
+    return h;
+  }
+  // IPO subscription: the offering's commissions (same lines as the fee
+  // engine, via the tested core), not the broker's normal schedule.
+  if (e.ipo) {
+    const _vatI = vatRate();
+    const lines = __core.fees.ipoFeeLines(
+      __core.money.roundMoney(gross),
+      FP_IPO,
+      _vatI,
+    );
+    const LBL = {
+      interm: "Commission d'interm\u00E9diation",
+      regl: "Commission r\u00E8gl./livraison",
+      bourse: "Commission bourse",
+    };
+    h += `<div style="color:var(--info);font-size:11px;margin:4px 0 2px;font-weight:700">IPO subscription fees (incl. ${(_vatI * 100).toFixed(0)}% VAT, no minimum, no fixed fee):</div>`;
+    for (const l of lines)
+      h += row(
+        "&nbsp;&nbsp;" +
+          LBL[l.key] +
+          ' <span class="mini">(' +
+          pctOf(l.rate) +
+          ")</span>",
+        "\u2212" + money(l.ht + l.vat),
+      );
+    h += row(
+      "&nbsp;&nbsp;<b>Total fees</b>",
+      "<b>\u2212" + money(e.fees) + "</b>",
+    );
+    h += `<div style="border-top:1px solid var(--border);margin-top:6px;padding-top:6px"></div>`;
+    h += row(
+      '<b>TTC / share</b> <span class="mini">(gross+fees)/qty</span>',
+      "<b>" + money(e.ttc) + "</b>",
+    );
+    h += row("Net cash", money(e.net) + " MAD", cls(e.net));
+    h += `<div class="mini" style="margin-top:6px">Rates are set in Data \u25B8 Fees \u25B8 IPO subscription fees.</div>`;
     return h;
   }
   // Standard (stock) fee breakdown \u2014 broker-aware so Attijari (PEA-type) shows its
@@ -262,7 +299,7 @@ function renderTxns(enriched) {
       const rowStyle = t.auto ? ' style="background:rgba(245,158,11,.10)"' : "";
       return `<tr${rowStyle}><td class="center"><input type="checkbox" class="txnChk" data-idx="${i}"></td><td class="l">${t.date}</td><td class="l"><b>${escapeHtml(t.ticker)}</b>${t.auto ? ' <span class="chip nis-cell" style="background:rgba(245,158,11,.18);color:var(--warn);cursor:help" data-tip="' + tipRef(autoDivTip(t)) + '">auto \u24D8</span>' : ""}${typeof t.total === "number" && t.total > 0 ? ' <span class="chip" style="background:rgba(56,189,248,.15);color:var(--info)" data-tip="Manual total \u2014 custom fees (e.g. OPCVM)">manual</span>' : ""}</td>
       <td class="l" style="color:var(--text2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml((M[t.ticker] && M[t.ticker].name) || "")}">${escapeHtml((M[t.ticker] && M[t.ticker].name) || "\u2014")}</td>
-      <td class="l"><span class="badge ${ac}">${t.action}</span></td><td>${money(t.qty, t.qty % 1 ? 3 : 0)}</td>
+      <td class="l"><span class="badge ${ac}">${t.action}</span>${e.ipo ? ' <span class="chip" data-tip="IPO subscription: offering fees applied instead of the broker\'s normal fees">IPO</span>' : ""}</td><td>${money(t.qty, t.qty % 1 ? 3 : 0)}</td>
       <td>${money(t.price)}</td><td>${e.fees != null ? money(e.fees) : "\u2014"}</td><td>${e.tax != null ? money(e.tax) : "\u2014"}</td>
       <td class="${e.ttc != null ? "nis-cell" : ""}" style="${e.ttc != null ? "cursor:help" : ""}" data-tip="${e.ttc != null ? tipRef(ttcTipHTML(t, e)) : ""}">${e.ttc != null ? money(e.ttc) : "\u2014"} ${e.ttc != null ? '<span style="color:var(--muted)">\u24D8</span>' : ""}</td><td class="${cls(e.net)} ${e.net != null ? "nis-cell" : ""}" style="${e.net != null ? "cursor:help" : ""}" data-tip="${e.net != null ? tipRef(ttcTipHTML(t, e)) : ""}">${e.net != null ? money(e.net) : "\u2014"} ${e.net != null ? '<span style="color:var(--muted)">\u24D8</span>' : ""}</td>
       <td style="text-align:center">${t.pea ? '<span class="chip" style="background:rgba(56,189,248,.15);color:var(--info)">PEA</span>' : "Reg"}</td>
@@ -551,6 +588,9 @@ function liveCalc() {
       document.getElementById("tOpcvm").checked
     ),
     broker: (document.getElementById("tBroker") || {}).value || "attijari",
+    ipo: !!(
+      document.getElementById("tIpo") && document.getElementById("tIpo").checked
+    ),
   };
   const _lt = parseFloat(document.getElementById("tTotal").value);
   if (!isNaN(_lt) && _lt > 0) t.total = _lt;
@@ -575,12 +615,19 @@ function liveCalc() {
   document.getElementById("txnCalc").innerHTML =
     (r.manual
       ? '<span style="color:var(--warn)">Manual total</span> \u00B7 '
-      : "") +
+      : r.ipo
+        ? '<span style="color:var(--info)">IPO fees</span> \u00B7 '
+        : "") +
     `Fees: <b>${money(r.fees)}</b>${r.manual ? " (implied)" : ""} \u00B7 Tax: <b>${money(r.tax)}</b> \u00B7 Cost/share: <b>${money(r.ttc)}</b> \u00B7 Net cash: <b class="${cls(r.net)}">${money(r.net)}</b> MAD`;
 }
 ["tTicker", "tAction", "tQty", "tPrice", "tTotal", "tDate"].forEach((id) =>
   document.getElementById(id).addEventListener("input", liveCalc),
 );
+// Checkboxes / selects that change the fee formula fire "change", not "input".
+["tIpo", "tPea", "tBroker", "tAction"].forEach((id) => {
+  const e = document.getElementById(id);
+  if (e) e.addEventListener("change", liveCalc);
+});
 
 // ---------- pending form live calc (mirrors txn liveCalc; shows total WITH fees) ----------
 function pLiveCalc() {
@@ -595,6 +642,8 @@ function pLiveCalc() {
     price: parseFloat(g("pPrice").value),
     date: g("pDate").value || new Date().toISOString().slice(0, 10),
     pea: g("pPea").checked,
+    broker: (g("pBroker") || {}).value || undefined,
+    ipo: !!(g("pIpo") && g("pIpo").checked),
   };
   const _lt = parseFloat(g("pTotal").value);
   if (!isNaN(_lt) && _lt > 0) t.total = _lt;
@@ -632,7 +681,9 @@ function pLiveCalc() {
   calc.innerHTML =
     (r.manual
       ? '<span style="color:var(--warn)">Manual total</span> \u00B7 '
-      : "") +
+      : r.ipo
+        ? '<span style="color:var(--info)">IPO fees</span> \u00B7 '
+        : "") +
     `Gross: <b>${money(gross)}</b> \u00B7 Fees: <b>${money(r.fees)}</b>${r.manual ? " (implied)" : ""}` +
     (t.action === "SELL" && r.tax > 0
       ? ` \u00B7 Tax: <b>${money(r.tax)}</b>`
@@ -654,6 +705,10 @@ function pLiveCalc() {
 });
 document.getElementById("pPea") &&
   document.getElementById("pPea").addEventListener("change", pLiveCalc);
+["pIpo", "pBroker", "pAction"].forEach((id) => {
+  const e = document.getElementById(id);
+  if (e) e.addEventListener("change", pLiveCalc);
+});
 document.getElementById("pOpcvm") &&
   document.getElementById("pOpcvm").addEventListener("change", pLiveCalc);
 
@@ -932,6 +987,12 @@ document.getElementById("addTxn").onclick = () => {
     opcvm: document.getElementById("tOpcvm").checked,
     broker: document.getElementById("tBroker").value,
   };
+  // IPO subscription flag: stored only when true, and only meaningful on a
+  // stock BUY (the fee engine ignores it elsewhere, so don't store it there).
+  {
+    const _ipo = document.getElementById("tIpo");
+    if (_ipo && _ipo.checked && t.action === "BUY" && !t.opcvm) t.ipo = true;
+  }
   const _tot = parseFloat(document.getElementById("tTotal").value);
   if (!isNaN(_tot) && _tot > 0) t.total = _tot;
   // OPCVM/fund entries are Total-driven: Total TTC is the source of truth and the unit
@@ -1042,6 +1103,8 @@ document.getElementById("addTxn").onclick = () => {
   document.getElementById("tTotal").value = "";
   document.getElementById("tPea").checked = true;
   document.getElementById("tOpcvm").checked = false;
+  if (document.getElementById("tIpo"))
+    document.getElementById("tIpo").checked = false;
   document.getElementById("txnCalc").textContent = "";
   {
     const _fn = document.getElementById("tFundName");

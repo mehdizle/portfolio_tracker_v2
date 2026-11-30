@@ -89,6 +89,15 @@ Live site: https://mehdizle.github.io/portfolio_tracker_v2/
   separate transaction sharing an **Order ID**; the fee engine charges the
   courtage minimum once per order. Order ID is a real, persisted, CSV-round-tripped
   field (auto-assigned at pending creation).
+- **IPO subscription fees** — tick **IPO?** on a buy (transaction or pending
+  order) and the offering's commissions replace the broker's normal fees,
+  whatever the broker. The default is 0.6% intermediation + 0.2% settlement +
+  0.1% exchange, plus VAT on each line, with no minimum and no fixed fee; it
+  matches real 2026 IPO statements (LPH, NRJ) to the centime. The rates are
+  editable in **Data → Fees → IPO subscription fees** in case an offering
+  differs. IPO buys are tagged **IPO** in the ledger, and their fee tooltip
+  shows the IPO lines. The flag is ignored on sells, dividends and funds, and
+  round-trips through CSV as `ipo`. A manual Total TTC still overrides it.
 - **Casablanca session tracker** — a "Market" button opens a live popup showing
   the current CSE phase (Group 1 continuous vs Group 3 fixing), what's passed and
   what's next, in Africa/Casablanca time regardless of the viewer's timezone.
@@ -169,7 +178,7 @@ src/
     fees.js                brokerage / PEA / OPCVM / VAT fee engine
     tax.js                 capital-gains + dividend tax, divRate
     fifo.js                computeRow + FIFO engine (uses money/fees/tax)
-    config.js              fee/broker/tax default parameters
+    config.js              fee/broker/tax default parameters (incl. IPO subscription fees)
     backup-crypto.js       AES-GCM backup encryption (WebCrypto)
     txn-schema.js          transaction/pending field registry + CSV helpers
     master-schema.js       master-list import registry (TV + OPCVM) + calendar shape
@@ -348,7 +357,7 @@ core.test.js                 money, fees, tax, FIFO scenarios
 reference.test.js            runs a backup through the core: consistency + totals snapshot
 consistency.test.js          cross-path number locks (rebalance == execution, projected == recorded)
 txn-roundtrip.test.js        transaction CSV export -> import preserves every field
-pending-roundtrip.test.js    pending -> transaction carries every field
+pending-roundtrip.test.js    pending -> transaction carries every field (incl. the IPO flag)
 master-import.test.js        TradingView/OPCVM import field coverage
 engine-improvements.test.js  FCF factor, growth blend, signal-outcome aggregation
 plan-apply.test.js           savings-pots recurring-cost recompute (live core)
@@ -364,6 +373,8 @@ portfolio-model.test.js      rebalance engine: volatility (weekly-fund spacing),
                              planning, DCA, cash-idle, tax-lot trim order,
                              skipped-reasons, projected-portfolio readout
 backup-crypto.test.js        encrypted-backup round-trip, wrong-password, tamper
+ipo-fees.test.js             IPO subscription fees match real statements to the centime (LPH, NRJ),
+                             any broker; ignored on sells/funds; manual total wins; CSV round-trip
 tv-fields.test.js            TradingView metric meaning/units on both paths: 52-wk (not all-time)
                              range, NET debt/EBITDA (derived), latest-quarter P/B, TTM revenue,
                              %->decimal scaling, paste K/M/B suffixes, TTM->FY FCF fallback,
@@ -450,7 +461,7 @@ v2 backups are not readable by v1.
 **What a backup contains (and doesn't).** A backup is deliberately kept to your
 **private, non-reconstructable data**: transactions, pending orders, master list
 (names/categories/ISIN and the _latest_ per-ticker price/fundamentals), dividend
-calendar, fees/tax config, brokers, expenses, salary, cash, issuer aliases, and
+calendar, fees/tax config (incl. IPO fees), brokers, expenses, salary, cash, issuer aliases, and
 theme. Two large, repo-derivable caches are **excluded** so the file stays small
 and private-only:
 

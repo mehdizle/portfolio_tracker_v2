@@ -198,6 +198,8 @@ document.getElementById("addPending").onclick = () => {
   );
   document.getElementById("pPea").checked = true;
   document.getElementById("pOpcvm").checked = false;
+  if (document.getElementById("pIpo"))
+    document.getElementById("pIpo").checked = false;
   {
     const _d = document.getElementById("pDate");
     if (_d && PEND_EDIT == null) _d.value = _qwTodayISO();
@@ -243,6 +245,8 @@ document.getElementById("cancelPendingEdit").onclick = () => {
   );
   document.getElementById("pPea").checked = true;
   document.getElementById("pOpcvm").checked = false;
+  if (document.getElementById("pIpo"))
+    document.getElementById("pIpo").checked = false;
   {
     const _d = document.getElementById("pDate");
     if (_d && PEND_EDIT == null) _d.value = _qwTodayISO();
@@ -439,6 +443,10 @@ window.validatePending = async function (i) {
       // opcvm is set only when true or the master flags the ticker as a fund.
       if (o.opcvm === true || (M[o.ticker] && M[o.ticker].cat === "OPCVM"))
         t.opcvm = true;
+    } else if (k === "ipo") {
+      // IPO subscription flag: only set when true, and only for a stock BUY
+      // (the fee engine ignores it elsewhere, so don't store it there).
+      if (o.ipo === true && o.action === "BUY" && !t.opcvm) t.ipo = true;
     } else {
       // ticker, action, and any future carried field: copy through.
       t[k] = o[k];
@@ -1263,6 +1271,8 @@ function renderPending() {
               pea: o.pea,
               opcvm: o.opcvm,
               total: o.total,
+              broker: o.broker,
+              ipo: o.ipo,
             });
             const gross = o.price * o.qty;
             const expTot =
@@ -1399,6 +1409,8 @@ function renderPending() {
         pea: o.pea,
         opcvm: o.opcvm,
         total: o.total,
+        broker: o.broker,
+        ipo: o.ipo,
       });
       const gross = o.price * o.qty;
       if (o.action === "BUY") {

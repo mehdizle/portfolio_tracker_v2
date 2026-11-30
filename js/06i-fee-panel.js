@@ -276,10 +276,55 @@ document.getElementById("saveTpcvmBtn").onclick = () => {
   render();
 };
 
+// IPO subscription fees (FP_IPO, 02b-fees.js): three HT percentages.
+const IPO_FEE_INPUTS = {
+  interm: "fe_ipo_interm",
+  regl: "fe_ipo_regl",
+  bourse: "fe_ipo_bourse",
+};
+function loadIpoFeeInputs() {
+  for (const k in IPO_FEE_INPUTS) {
+    const el = document.getElementById(IPO_FEE_INPUTS[k]);
+    if (el) el.value = fmtPct(FP_IPO[k]);
+  }
+}
+{
+  const save = document.getElementById("saveIpoFeesBtn");
+  if (save)
+    save.onclick = () => {
+      const next = {};
+      for (const k in IPO_FEE_INPUTS) {
+        const v = parsePct(
+          (document.getElementById(IPO_FEE_INPUTS[k]) || {}).value,
+        );
+        if (v == null || isNaN(v) || v < 0) {
+          toast("IPO fees must be valid percentages (e.g. 0.6%).", "warn");
+          return;
+        }
+        next[k] = v;
+      }
+      FP_IPO = next;
+      saveFeesIpo();
+      const s = document.getElementById("ipoFeeSaved");
+      if (s) s.textContent = "\u2705 Saved.";
+      render();
+    };
+  const reset = document.getElementById("resetIpoFeesBtn");
+  if (reset)
+    reset.onclick = () => {
+      FP_IPO = { ...IPO_DEFAULT };
+      saveFeesIpo();
+      loadIpoFeeInputs();
+      const s = document.getElementById("ipoFeeSaved");
+      if (s) s.textContent = "Reset to defaults.";
+      render();
+    };
+}
 // Init fee UI
 function loadFeeInputs() {
   const el = document.getElementById("fe_tpcvm");
   if (el) el.value = fmtPct(FP.tpcvm);
+  loadIpoFeeInputs();
   renderBrokerTabs();
   renderBrokerFeeForm();
 }

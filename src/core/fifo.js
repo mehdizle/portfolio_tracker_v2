@@ -23,7 +23,15 @@ import {
   peaDivFees,
   calcBrokerFees,
   opcvmFee,
+  ipoFees,
 } from "./fees.js";
+import { IPO_DEFAULT } from "./config.js";
+
+/** True when a transaction gets IPO subscription fees: a stock (non-fund) BUY
+ *  flagged `ipo`. The flag is ignored on sells, dividends and funds. */
+export function isIpoBuy(t, isOpcvm) {
+  return !!t && t.ipo === true && t.action === "BUY" && !isOpcvm;
+}
 import { divRate, capitalGainsTax, dividendTax } from "./tax.js";
 
 /** Resolve broker id for a transaction (broker field, else pea-based default). */
@@ -98,8 +106,13 @@ export function computeRow(t, avgCostForSell, ctx) {
   const broker = (brokers && brokers[brokerId]) || null;
 
   let fees;
+  const ipo = isIpoBuy(t, isOpcvm);
   if (isOpcvm) {
     fees = opcvmFee(gross, t.action, meta, mt == null, brokers, vat);
+  } else if (ipo) {
+    // IPO subscription: the offering's commissions replace the broker's
+    // normal fees (no courtage minimum, no fixed fee), whatever the broker.
+    fees = ipoFees(gross, ctx.ipo || IPO_DEFAULT, vat);
   } else if (t._feeFrozen && t._feeFP) {
     const ffp = t._feeFP;
     const fvat = ffp.vat != null ? ffp.vat : 0.1;
@@ -136,7 +149,15 @@ export function computeRow(t, avgCostForSell, ctx) {
 
   if (t.action === "BUY") {
     const net = roundMoney(-(gross + fees));
-    return { fees, tax: 0, ttc: (gross + fees) / t.qty, net, opcvm: isOpcvm };
+    const out = {
+      fees,
+      tax: 0,
+      ttc: (gross + fees) / t.qty,
+      net,
+      opcvm: isOpcvm,
+    };
+    if (ipo) out.ipo = true;
+    return out;
   }
   if (t.action === "DIV") {
     const rate = divRate(yr, divtax, tpcvm);
@@ -198,6 +219,9 @@ export function annotateOrderCourtage(rows, ctx) {
   for (const t of rows) {
     if (t.action !== "BUY" && t.action !== "SELL") continue;
     if (t.opcvm === true) continue;
+    // IPO subscriptions don't pay the broker's courtage (see isIpoBuy), so
+    // they never take part in the per-order courtage-minimum grouping.
+    if (t.ipo === true && t.action === "BUY") continue;
     if (typeof t.total === "number" && isFinite(t.total) && t.total > 0)
       continue;
     const bkId = txnBroker(t, brokers);
@@ -352,7 +376,15 @@ export function runFIFO(txns, ctx) {
         pea,
       });
     }
-    enriched.push({ ...t, ...r, account: pea ? "PEA" : "Regular" });
+    // `ipo` reflects whether IPO fees were actually APPLIED (computeRow), not
+    // the raw flag: a flag on a sell/dividend/fund row is ignored by the fee
+    // engine, so it must not show as an IPO row either.
+    enriched.push({
+      ...t,
+      ...r,
+      ipo: !!r.ipo,
+      account: pea ? "PEA" : "Regular",
+    });
   }
 
   const pos = {};
