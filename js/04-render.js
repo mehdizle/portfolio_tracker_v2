@@ -259,53 +259,19 @@ function dashCashAvailable(enriched) {
   return bal - pendingBuyCost(new Date().toISOString().slice(0, 10));
 }
 
-// Dashboard dividend estimates. Reuses the Dividends-tab per-dividend math
-// (eligibleSharesAtEx + divNetFor) over the calendar PLUS forecast gap-fill
-// events from the core module (__core.dividendForecast.projectedCalendar):
-// unannounced current-year dividends for tickers that paid in past years, and
-// next-year projections. Real announced events always take precedence.
-// Returns { d90 } = net eligible dividends due within ~90 days (includes
-// forecast fill-ins for dividends not yet announced but paid in prior years).
+// Dashboard dividend estimates. Same computation as the Dividends tab's
+// "Income \u00B7 next 90d" KPI: the shared divExpectedEvents() in
+// 06e-dividends.js = announced calendar events + forecast fill-ins, on shares
+// eligible at the ex-date, pay date upcoming or passed within 30 days but not
+// yet recorded, valued net via divNetFor. Returns { d90, d365 } = net expected
+// income with a pay date within 90 / 365 days.
 function dashDivEstimates() {
-  const res = { d90: 0 };
+  const res = { d90: 0, d365: 0 };
   try {
-    if (typeof DIVCAL === "undefined" || !Array.isArray(DIVCAL)) return res;
-    const yr = new Date().getFullYear();
-    let fcEvents = [];
-    try {
-      if (
-        typeof __core !== "undefined" &&
-        __core.dividendForecast &&
-        typeof __core.dividendForecast.projectedCalendar === "function"
-      ) {
-        const _rec =
-          typeof TXNS !== "undefined" && Array.isArray(TXNS)
-            ? TXNS.filter((t) => t.action === "DIV" && t.date).map((t) => {
-                const dt = new Date(t.date);
-                return {
-                  ticker: t.ticker,
-                  year: dt.getFullYear(),
-                  month: dt.getMonth() + 1,
-                };
-              })
-            : [];
-        fcEvents = __core.dividendForecast.projectedCalendar(DIVCAL, yr, {
-          windowYears: 3,
-          currentMonth: new Date().getMonth() + 1,
-          recorded: _rec,
-        });
-      }
-    } catch (_e2) {}
-    const cal = DIVCAL.concat(fcEvents);
-    for (const d of cal) {
-      if (!d.pay_date) continue;
-      const sh =
-        typeof eligibleSharesAtEx === "function" ? eligibleSharesAtEx(d) : 0;
-      if (sh <= 0) continue;
-      const du = typeof daysUntil === "function" ? daysUntil(d.pay_date) : -1;
-      if (du < 0) continue;
-      if (du > 90) continue;
-      res.d90 += typeof divNetFor === "function" ? divNetFor(d, sh) : 0;
+    if (typeof divExpectedEvents !== "function") return res;
+    for (const x of divExpectedEvents()) {
+      if (x.du <= 90) res.d90 += x.net;
+      if (x.du <= 365) res.d365 += x.net;
     }
   } catch (_e) {}
   return res;
@@ -314,8 +280,10 @@ function dashDivEstimates() {
 // the position totals from runFIFO() and re-renders #kpiRow. Called by render()
 // AND by savePending() so the KPI cards that depend on PENDING (Cash Available,
 // Pending Orders, Upcoming Dividends) update the moment an order changes - not
-// only when the whole dashboard re-renders. Guards so a pending mutation on
-// another tab can never throw.
+// only when the whole dashboard re-renders. Also re-renders the hero strip,
+// whose Total Portfolio / Total if sold include the same cash figure (it
+// no-ops when #dashHero is absent). Guards so a pending mutation on another
+// tab can never throw.
 function refreshKpiRow() {
   try {
     if (typeof runFIFO !== "function") return;
@@ -335,6 +303,7 @@ function refreshKpiRow() {
       { inv: 0, val: 0, net: 0, unreal: 0, real: 0, div: 0, life: 0, cost: 0 },
     );
     renderKPIs(totals, arr);
+    if (typeof renderHero === "function") renderHero(totals);
   } catch (_e) {}
 }
 
@@ -415,12 +384,14 @@ function renderKPIs(t, arr) {
       "positions",
     ) +
     kpi(
-      "Dividends",
+      "Dividends \u00B7 all-time",
       money(t.div, 0) + " MAD",
       t.div > 0 ? "pos" : "",
-      T("Dividends Received", [
-        "Total cash dividends collected",
-        "Net of dividend withholding tax.",
+      T("Dividends Received (all-time)", [
+        "Total of every recorded DIV transaction, all years",
+        "(the Dividends tab's \u201CReceived this year\u201D is",
+        "the current calendar year only).",
+        "Net of fees & dividend withholding tax.",
         "Persists even after you sell out.",
       ]),
       "dividends",
@@ -433,7 +404,9 @@ function renderKPIs(t, arr) {
         "Estimated NET dividends due in the next ~90 days,",
         "on shares eligible at the ex-date.",
         "Includes forecast fill-ins for dividends not yet",
-        "announced but paid in prior years.",
+        "announced but paid in prior years, and payments",
+        "from the last 30 days not yet recorded.",
+        "Same figure as the Dividends tab \u201CIncome \u00B7 next 90d\u201D.",
       ]),
       "dividends",
     );
@@ -558,7 +531,7 @@ function renderHero(t) {
     tipRef(
       tipHead("Realized + Dividends") +
         tipRow("Realized gains (locked in)", money(t.real, 0) + " MAD") +
-        tipRow("Dividends received (net)", money(t.div, 0) + " MAD") +
+        tipRow("Dividends received (net, all-time)", money(t.div, 0) + " MAD") +
         tipRow("= Total", money(t.real + t.div, 0) + " MAD") +
         tipNote(
           "Money already banked: realized = profit/loss on shares you have sold (FIFO, net of fees/tax); dividends = cash distributions received, net of dividend tax.",
@@ -640,20 +613,14 @@ function renderDashAllocBars(arr) {
 function renderDashIncomeOutlook() {
   const el = document.getElementById("dashIncomeOutlook");
   if (!el) return;
-  let inc90 = 0,
-    inc12 = 0,
-    received = 0;
+  // Same expected-income set as the "Upcoming Dividends" KPI and the Dividends
+  // tab (announced + forecast fill-ins); "Received" = this year's DIV rows,
+  // exactly as the Dividends tab's "Received this year".
+  const est = dashDivEstimates();
+  const inc90 = est.d90,
+    inc12 = est.d365;
+  let received = 0;
   const yrNow = TODAY.getFullYear();
-  for (const d of DIVCAL) {
-    if (!d.pay_date) continue;
-    const sh = eligibleSharesAtEx(d);
-    if (sh <= 0) continue;
-    const du = daysUntil(d.pay_date);
-    if (du < 0 && (du < -30 || divRecorded(d))) continue;
-    const net = divNetFor(d, sh);
-    if (du <= 90) inc90 += net;
-    if (du <= 365) inc12 += net;
-  }
   for (const t of TXNS) {
     if (t.action === "DIV" && new Date(t.date).getFullYear() === yrNow)
       received += computeRow(t, 0).net;
@@ -662,7 +629,7 @@ function renderDashIncomeOutlook() {
     `<div class="io-item"><span>Next 90 days</span><span class="io-v pos">${money(inc90, 0)}</span></div>` +
     `<div class="io-item"><span>Next 12 months</span><span class="io-v pos">${money(inc12, 0)}</span></div>` +
     `<div class="io-item"><span>Received in ${yrNow}</span><span class="io-v">${money(received, 0)}</span></div>` +
-    `<div class="mini" style="margin-top:8px">Net of fees &amp; dividend tax (PEA exempt), on shares eligible at ex-date.</div>`;
+    `<div class="mini" style="margin-top:8px">Net of fees &amp; dividend tax (PEA exempt), on shares eligible at ex-date. Expected rows include forecast fill-ins and unrecorded payments from the last 30 days.</div>`;
 }
 
 // ---- Top contributors / detractors (OPCVM toggled per section) ----
@@ -1555,7 +1522,7 @@ function renderDashDivs(pos) {
         ex_date: t.exDate || "",
         _fromTxn: true,
         _txnQty: t.qty,
-        _txnPea: t.pea,
+        _txn: t,
       });
     },
   );
@@ -1572,15 +1539,10 @@ function renderDashDivs(pos) {
   tb.innerHTML = rows
     .map((d) => {
       const q = d._fromTxn ? d._txnQty : eligibleSharesAtEx(d);
-      const est = d._fromTxn
-        ? computeRow({
-            action: "DIV",
-            qty: d._txnQty,
-            price: d.amount,
-            date: d.pay_date,
-            pea: d._txnPea,
-          }).net
-        : divNetFor(d, q);
+      // Recorded DIV rows: the full transaction (ticker, broker, pea, opcvm,
+      // manual total...) through computeRow, exactly as runFIFO and the
+      // Dividends tab value it. Calendar rows: the shared divNetFor estimate.
+      const est = d._fromTxn ? computeRow(d._txn, 0).net : divNetFor(d, q);
       return `<tr><td class="l" style="color:var(--text2)">${escapeHtml(d.ex_date || "\u2014")}</td>${(function () {
         if (!d.ex_date)
           return '<td class="center" style="color:var(--muted)">\u2014</td>';
