@@ -15,6 +15,8 @@ import {
   issuerKey,
   sessionInfo,
   previousWeekday,
+  previousBars,
+  backfillRows,
 } from "../scripts/fetch-prices.mjs";
 
 // Build a scanner payload row from {tvField: value}; missing fields -> null.
@@ -298,6 +300,67 @@ describe("price history is dated by the trading day, not the run time", () => {
     expect(sessionInfo(closedNoTime, at("2026-11-30T17:00:00Z"))).toMatchObject(
       { day: "2026-11-30", inSession: false },
     );
+  });
+
+  it("requests the two previous daily bars", () => {
+    for (const c of ["close[1]", "time[1]", "close[2]", "time[2]"])
+      expect(COLUMNS).toContain(c);
+  });
+
+  it("previousBars keys each previous close by its bar's date (SOT -> SSOT)", () => {
+    const p = {
+      data: [
+        row("ATW", {
+          close: 670,
+          "close[1]": 670.5,
+          "time[1]": bar("2026-12-01T09:30:00Z"),
+          "close[2]": 673,
+          "time[2]": bar("2026-11-30T09:30:00Z"),
+        }),
+        row("SOT", {
+          close: 1,
+          "close[1]": 2,
+          "time[1]": bar("2026-12-01T09:30:00Z"),
+          "close[2]": null,
+          "time[2]": null,
+        }),
+      ],
+    };
+    expect(previousBars(p)).toEqual({
+      "2026-12-01": { ATW: 670.5, SSOT: 2 },
+      "2026-11-30": { ATW: 673 },
+    });
+  });
+
+  it("backfillRows fills missing or fund-only days and never overwrites a recorded close", () => {
+    const funds = new Set(["FCP A"]);
+    const rows = [
+      { date: "2026-11-26", masi: 1, msi20: 1, closes: { ATW: 665 } }, // recorded
+      { date: "2026-11-27", masi: null, msi20: null, closes: { "FCP A": 900 } }, // fund NAV only
+    ];
+    const prev = {
+      "2026-11-26": { ATW: 999 }, // must NOT replace the recorded close
+      "2026-11-27": { ATW: 675 },
+      "2026-11-25": { ATW: 660 }, // missing entirely
+    };
+    const idx = { "2026-11-25": { masi: 16571, msi20: 1250 } };
+    const r = backfillRows(rows, prev, idx, funds);
+    expect(r.filled).toEqual(["2026-11-25", "2026-11-27"]);
+    const by = Object.fromEntries(r.rows.map((x) => [x.date, x]));
+    expect(by["2026-11-26"].closes.ATW).toBe(665);
+    expect(by["2026-11-27"].closes).toEqual({ ATW: 675, "FCP A": 900 });
+    expect(by["2026-11-25"]).toMatchObject({
+      masi: 16571,
+      msi20: 1250,
+      closes: { ATW: 660 },
+      backfilled: true,
+    });
+    expect(r.rows.map((x) => x.date)).toEqual([
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27",
+    ]);
+    expect(rows).toHaveLength(2); // input not mutated
   });
 
   it("previousWeekday skips weekends", () => {

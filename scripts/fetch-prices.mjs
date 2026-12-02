@@ -172,6 +172,16 @@ const IDENTITY_COLUMNS = ["description", "sector"];
 // records): `time` = open time of the daily bar the close belongs to (unix s),
 // `current_session` = whether the market is trading right now.
 const SESSION_COLUMNS = ["time", "current_session"];
+// The scanner also keeps the two PREVIOUS daily bars (`close[k]` + its bar
+// open time `time[k]`; k=3+ is always null on this market). Used only to
+// BACKFILL missing history days, so a day whose own runs were all delayed
+// past the next open is still recorded by a later run (up to 2 trading days
+// later, e.g. a Saturday run recovers Wed-Fri). Never stored on records.
+const PREV_BARS = 2;
+const PREV_BAR_COLUMNS = Array.from({ length: PREV_BARS }, (_, i) => [
+  `close[${i + 1}]`,
+  `time[${i + 1}]`,
+]).flat();
 
 // `name` first (the symbol/company), then every mapped TV field (+ fallbacks)
 // and the derived-metric inputs, de-duplicated.
@@ -182,6 +192,7 @@ const COLUMNS = [
     ...DERIVED_COLUMNS,
     ...IDENTITY_COLUMNS,
     ...SESSION_COLUMNS,
+    ...PREV_BAR_COLUMNS,
   ]),
 ];
 
@@ -256,15 +267,46 @@ function toRecords(payload) {
   return out;
 }
 
+/**
+ * Previous daily closes from a scanner payload (pure): for k = 1..PREV_BARS,
+ * close[k] keyed by the UTC date of its bar (time[k]) and by master ticker.
+ * `cols` = the column list the payload was requested with (default COLUMNS).
+ * Returns { "YYYY-MM-DD": { TICKER: close } }.
+ */
+function previousBars(payload, cols = COLUMNS) {
+  const out = {};
+  for (const row of (payload && payload.data) || []) {
+    const sym = String(row.s || "")
+      .split(":")
+      .pop()
+      .toUpperCase();
+    if (!sym) continue;
+    const ticker = TV_TICKER_ALIAS[sym] || sym;
+    const d = row.d || [];
+    for (let k = 1; k <= PREV_BARS; k++) {
+      const c = d[cols.indexOf(`close[${k}]`)],
+        t = d[cols.indexOf(`time[${k}]`)];
+      if (!(typeof c === "number" && isFinite(c) && c > 0)) continue;
+      if (!(typeof t === "number" && isFinite(t) && t > 0)) continue;
+      const day = isoDay(new Date(t * 1000));
+      (out[day] = out[day] || {})[ticker] = c;
+    }
+  }
+  return out;
+}
+
 // Fetch the two index levels (MASI, MSI20) via the explicit-symbols scan.
 // Returns { masi, msi20 } with numbers or null. Never throws - a failed index
 // fetch just yields nulls (the value curve still works; benchmark point skipped).
 async function fetchIndices() {
-  const out = { masi: null, msi20: null };
+  // prev: { "YYYY-MM-DD": { masi, msi20 } } from the previous daily bars, so
+  // backfilled history days get their benchmark levels too.
+  const out = { masi: null, msi20: null, prev: {} };
+  const cols = ["close", ...PREV_BAR_COLUMNS];
   try {
     const body = {
       symbols: { tickers: Object.values(INDEX_SYMBOLS) },
-      columns: ["close"],
+      columns: cols,
     };
     const res = await fetch(ENDPOINT, {
       method: "POST",
@@ -284,6 +326,12 @@ async function fetchIndices() {
       if (row.s === INDEX_SYMBOLS.msi20 && typeof close === "number")
         out.msi20 = close;
     }
+    const byDay = previousBars(payload, cols); // { day: { MASI: x, MSI20: y } }
+    for (const [day, v] of Object.entries(byDay))
+      out.prev[day] = {
+        masi: v.MASI != null ? v.MASI : null,
+        msi20: v.MSI20 != null ? v.MSI20 : null,
+      };
   } catch (_e) {
     /* leave nulls */
   }
@@ -587,6 +635,43 @@ function sessionInfo(payload, now = new Date()) {
   return { day, inSession: inSession || clockInSession, source: "clock" };
 }
 
+/**
+ * Fill missing history days from previous daily bars (pure).
+ *   rows       existing history rows (not mutated)
+ *   prevBars   { day: { TICKER: close } }   (previousBars)
+ *   idxPrev    { day: { masi, msi20 } }     (fetchIndices().prev)
+ *   fundTks    Set of fund tickers (their cells are NAVs, not stock closes)
+ * A day is filled when it has no row, or a row with no stock closes (e.g. one
+ * that only holds a fund NAV - those cells are kept). A day that already has
+ * stock closes is NEVER touched: a close recorded on the day wins.
+ * Returns { rows, filled: [day] }.
+ */
+function backfillRows(rows, prevBars, idxPrev, fundTks) {
+  let out = rows.slice();
+  const filled = [];
+  for (const [day, closesK] of Object.entries(prevBars || {})) {
+    if (!closesK || !Object.keys(closesK).length) continue;
+    const existing = out.find((r) => r && r.date === day);
+    const cells = (existing && existing.closes) || {};
+    if (Object.keys(cells).some((tk) => !fundTks.has(tk))) continue;
+    const keepFunds = {};
+    for (const [tk, v] of Object.entries(cells))
+      if (fundTks.has(tk)) keepFunds[tk] = v;
+    const idx = (idxPrev && idxPrev[day]) || {};
+    if (existing) out = out.filter((r) => r !== existing);
+    out.push({
+      date: day,
+      masi: idx.masi ?? (existing && existing.masi) ?? null,
+      msi20: idx.msi20 ?? (existing && existing.msi20) ?? null,
+      closes: { ...closesK, ...keepFunds },
+      backfilled: true, // reconstructed from a later run's previous bars
+    });
+    filled.push(day);
+  }
+  out.sort((a, b) => (a.date < b.date ? -1 : 1));
+  return { rows: out, filled: filled.sort() };
+}
+
 // Append the trading day's closes + index levels to public/price-history.json
 // as ONE row per date (latest wins), pruned to HISTORY_MAX_ROWS. Public data
 // only - no transactions, nothing personal. This is what the app replays
@@ -667,6 +752,22 @@ function appendHistory(records, indices, fundNavs, session) {
     }
   }
 
+  // BACKFILL from the previous daily bars: if an earlier trading day has no
+  // row (or a row with no stock closes - e.g. one that only holds a fund NAV),
+  // reconstruct it from close[k]. Fills gaps a long run of delayed jobs left
+  // behind; never overwrites a day that already has stock closes.
+  if (session && session.prevBars) {
+    const r = backfillRows(
+      hist.rows,
+      session.prevBars,
+      (indices && indices.prev) || {},
+      new Set(Object.keys(loadFundIsins())),
+    );
+    hist.rows = r.rows;
+    for (const day of r.filled)
+      console.log(`fetch-prices: backfilled missing history day ${day}.`);
+  }
+
   hist.rows.sort((a, b) => (a.date < b.date ? -1 : 1));
   if (hist.rows.length > HISTORY_MAX_ROWS)
     hist.rows = hist.rows.slice(hist.rows.length - HISTORY_MAX_ROWS);
@@ -715,7 +816,10 @@ async function main() {
     fetchFundNavs(),
     fetchDividends(),
   ]);
-  appendHistory(records, indices, fundNavs, sessionInfo(payload));
+  appendHistory(records, indices, fundNavs, {
+    ...sessionInfo(payload),
+    prevBars: previousBars(payload),
+  });
   // Refresh the dividend calendar (public/dividends.json) in the same run. The
   // app upserts it into its calendar on load; best-effort, never blocks prices.
   try {
@@ -800,6 +904,8 @@ export {
   issuerKey,
   sessionInfo,
   previousWeekday,
+  previousBars,
+  backfillRows,
 };
 
 // Run only when executed directly (`node scripts/fetch-prices.mjs`, as the
