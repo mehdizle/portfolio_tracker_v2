@@ -19,6 +19,9 @@ import {
   backfillRows,
   fillIndexGaps,
   chartGapDays,
+  mergeBars,
+  scanLooksTruncated,
+  dividendsShrank,
 } from "../scripts/fetch-prices.mjs";
 
 // Build a scanner payload row from {tvField: value}; missing fields -> null.
@@ -405,5 +408,25 @@ describe("price history is dated by the trading day, not the run time", () => {
   it("previousWeekday skips weekends", () => {
     expect(previousWeekday(at("2026-11-30T12:00:00Z"))).toBe("2026-11-27"); // Mon -> Fri
     expect(previousWeekday(at("2026-12-02T12:00:00Z"))).toBe("2026-12-01");
+  });
+});
+describe("fetch-prices: pipeline guards", () => {
+  it("merges backfill sources per day without dropping tickers", () => {
+    const chart = { "2026-11-20": { ATW: 500, IAM: 100 } };
+    const scan = { "2026-11-20": { ATW: 501 }, "2026-11-21": { BCP: 300 } };
+    expect(mergeBars(chart, scan)).toEqual({
+      "2026-11-20": { ATW: 501, IAM: 100 },
+      "2026-11-21": { BCP: 300 },
+    });
+  });
+  it("flags a scan with far fewer stocks than the last run", () => {
+    expect(scanLooksTruncated(40, 85)).toBe(true);
+    expect(scanLooksTruncated(84, 85)).toBe(false);
+    expect(scanLooksTruncated(10, 0)).toBe(false); // first run
+  });
+  it("flags a dividend calendar that lost more than half its rows", () => {
+    expect(dividendsShrank(20, 120)).toBe(true);
+    expect(dividendsShrank(110, 120)).toBe(false);
+    expect(dividendsShrank(1, 5)).toBe(false); // too small to judge
   });
 });
