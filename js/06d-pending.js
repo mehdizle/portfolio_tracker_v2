@@ -1194,7 +1194,7 @@ function renderPending() {
       tb.innerHTML = rows
         .map(({ o, i }) => {
           const ac = o.action === "BUY" ? "b-buy" : "b-sell";
-          return `<tr><td class="center"><input type="checkbox" class="pendChk" data-idx="${i}"></td><td class="l">${o.date}</td><td class="l">${(function () {
+          return `<tr><td class="center"><input type="checkbox" class="pendChk" data-idx="${i}"></td><td class="l">${escapeHtml(o.date)}</td><td class="l">${(function () {
             // Ticker keeps its on/off-target colour, but the tooltip now lives
             // on the Unit Px cell (which includes these signal targets), so no
             // duplicate hover here.
@@ -1215,7 +1215,7 @@ function renderPending() {
             if (_m) {
               return (
                 '<td class="l" style="color:var(--text2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer" data-tip="Click for full company details" data-act="showCompanyDetail" data-stop="true" data-args="' +
-                o.ticker +
+                escapeHtml(o.ticker) +
                 '">' +
                 escapeHtml(_nm || o.ticker) +
                 ' <span style="color:var(--muted)">\ud83d\udcca</span></td>'
@@ -1310,7 +1310,7 @@ function renderPending() {
               '<div style="font-weight:700;margin-bottom:6px">Expected ' +
               (o.action === "BUY" ? "cost" : "proceeds") +
               " \u00B7 " +
-              o.ticker +
+              escapeHtml(o.ticker) +
               " (" +
               (o.pea ? "PEA" : "Regular") +
               ")</div>";
@@ -1494,7 +1494,7 @@ function renderPending() {
             const yr = new Date(o.date).getFullYear();
             let h =
               '<div style="font-weight:700;margin-bottom:6px">Pending dividend \u00B7 ' +
-              o.ticker +
+              escapeHtml(o.ticker) +
               " (" +
               (o.pea ? "PEA" : "Regular") +
               ")</div>";
@@ -1519,20 +1519,22 @@ function renderPending() {
             h += row("<b>Est. net</b>", "<b>" + money(net) + " MAD</b>", "pos");
             h += row(
               "Ex-date / Pay date",
-              (o.exDate || "\u2014") + " \u2192 " + o.date,
+              escapeHtml(o.exDate || "\u2014") +
+                " \u2192 " +
+                escapeHtml(o.date),
             );
             return h;
           })();
           const _tkCell = M[o.ticker]
             ? '<b style="cursor:pointer;color:var(--primary2)" data-tip="Click for full company details" data-act="showCompanyDetail" data-args="' +
-              o.ticker +
+              escapeHtml(o.ticker) +
               '">' +
               escapeHtml(o.ticker) +
               "</b>"
             : "<b>" + escapeHtml(o.ticker) + "</b>";
-          return `<tr><td class="l">${o.date}</td><td class="l" style="color:var(--text2)">${o.exDate || "\u2014"}</td><td class="l">${_tkCell}${o.pea ? ' <span class="chip" style="background:rgba(56,189,248,.15);color:var(--info)">PEA</span>' : ""}</td>
+          return `<tr><td class="l">${escapeHtml(o.date)}</td><td class="l" style="color:var(--text2)">${escapeHtml(o.exDate || "\u2014")}</td><td class="l">${_tkCell}${o.pea ? ' <span class="chip" style="background:rgba(56,189,248,.15);color:var(--info)">PEA</span>' : ""}</td>
           <td>${money(o.qty, o.qty % 1 ? 3 : 0)}</td><td>${money(o.price)}</td><td class="pos nis-cell" style="cursor:help" data-tip="${tipRef(tip)}">${money(net)} <span style="color:var(--muted)">\u24D8</span></td>
-          <td class="center" style="font-size:11px">${(BROKERS[o.broker] || {}).name || (o.pea ? "PEA" : "REG")}<br><span class="mini">${o.pea ? "PEA" : "Reg"}</span></td>
+          <td class="center" style="font-size:11px">${escapeHtml((BROKERS[o.broker] || {}).name || (o.pea ? "PEA" : "REG"))}<br><span class="mini">${o.pea ? "PEA" : "Reg"}</span></td>
           <td class="center" style="white-space:nowrap">
             <button class="chip" style="cursor:pointer;border:none;background:rgba(38,208,124,.15);color:var(--success);margin-right:4px" data-act="validatePending" data-args="${i}" aria-label="Mark executed" title="Mark executed" data-tip="Mark received \u2192 add to Transactions">\u2713</button>
             <button class="chip" style="cursor:pointer;border:none;margin-right:4px" data-act="editPending" data-args="${i}" aria-label="Edit order" data-tip="Edit this pending order">\u270E</button>

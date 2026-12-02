@@ -769,7 +769,7 @@ function renderDivCalGrid(pos) {
             ';margin:1px 0">' +
             dot +
             " " +
-            ev.ticker +
+            escapeHtml(ev.ticker) +
             (ev.type === "pay" ? " Pay" : "  Ex") +
             "</div>";
         });
@@ -799,7 +799,7 @@ function renderDivCalGrid(pos) {
             ';margin:1px 0">' +
             dot +
             " " +
-            ev.ticker +
+            escapeHtml(ev.ticker) +
             (ev.type === "pay" ? " Pay" : "  Ex") +
             "</div>";
         });
@@ -833,7 +833,7 @@ function renderDivCalGrid(pos) {
           const filled = !ev.projected;
           const dot = filled ? "\u25cf" : "\u25cb"; // filled or hollow circle
           const label =
-            ev.ticker +
+            escapeHtml(ev.ticker) +
             (ev.type === "pay"
               ? " Pay: " + money(ev.amount, 0) + " \u062f.\u0645"
               : "  Ex-Div");
@@ -841,7 +841,7 @@ function renderDivCalGrid(pos) {
             '<div style="font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:' +
             col +
             ';margin:1px 0" title="' +
-            ev.ticker +
+            escapeHtml(ev.ticker) +
             " " +
             (ev.type === "ex" ? "Ex-dividend" : "Payment") +
             " " +
@@ -909,25 +909,25 @@ function renderDividends(pos) {
           st.t === "\u26A0 Not recorded"
             ? ' style="background:rgba(245,158,11,.10)"'
             : "";
-        return `<tr${rowStyle}><td class="l" style="color:var(--text2)">${d.ex_date || "\u2014"}</td><td class="l">${d.pay_date}</td><td class="l">${(function () {
+        return `<tr${rowStyle}><td class="l" style="color:var(--text2)">${escapeHtml(d.ex_date || "\u2014")}</td><td class="l">${escapeHtml(d.pay_date)}</td><td class="l">${(function () {
           const recorded = d._fromTxn || divRecorded(d);
           if (recorded)
             return (
               "<b>" +
-              d.ticker +
+              escapeHtml(d.ticker) +
               '</b> <span class="chip" style="background:rgba(38,208,124,.14);color:var(--success)" data-tip="Already recorded in Transactions">\u2713 recorded</span>'
             );
           return (
             '<b><a href="#" data-act="prefillDividend" data-args="' +
-            d.ticker +
+            escapeHtml(d.ticker) +
             "," +
             d.amount +
             "," +
-            d.pay_date +
+            escapeHtml(d.pay_date) +
             "," +
-            (d.ex_date || "") +
+            escapeHtml(d.ex_date || "") +
             '" style="color:var(--primary2);text-decoration:none" data-tip="Add this dividend to Transactions (prefilled)">' +
-            d.ticker +
+            escapeHtml(d.ticker) +
             " \uFF0B</a></b>"
           );
         })()}${(function () {
@@ -936,9 +936,9 @@ function renderDividends(pos) {
             ? ' <span class="chip" style="background:rgba(245,166,35,.15);color:var(--warn)" data-tip="Payment date passed \u2014 record it?">due</span>'
             : "";
         })()}</td>
-      <td class="l" style="color:var(--text2)">${escapeHtml(d.issuer || "")}</td><td class="l"><span class="chip">${d.div_type || ""}</span></td>
+      <td class="l" style="color:var(--text2)">${escapeHtml(d.issuer || "")}</td><td class="l"><span class="chip">${escapeHtml(d.div_type || "")}</span></td>
       ${amtCell}<td class="center">${held ? '<span class="tag-in">Yes</span>' : "\u2014"}</td>
-      <td class="center" data-tip="${st.title}" style="color:${st.c};white-space:nowrap">${st.t}${st.t === "\u26A0 Not recorded" ? ` <button class="chip" style="cursor:pointer;border:none;background:rgba(34,197,94,.15);color:var(--success)" data-act="addMissingDiv" data-args="${d.ticker},${d.pay_date},${d.amount},${d.ex_date || d.pay_date}">+ Add</button>` : ""}</td>
+      <td class="center" data-tip="${st.title}" style="color:${st.c};white-space:nowrap">${st.t}${st.t === "\u26A0 Not recorded" ? ` <button class="chip" style="cursor:pointer;border:none;background:rgba(34,197,94,.15);color:var(--success)" data-act="addMissingDiv" data-args="${escapeHtml(d.ticker)},${escapeHtml(d.pay_date)},${d.amount},${escapeHtml(d.ex_date || d.pay_date)}">+ Add</button>` : ""}</td>
       <td class="center" style="color:${du < 0 ? "var(--muted)" : du < 14 ? "var(--warn)" : "var(--text2)"}">${du < 0 ? "past" : du + "d"}</td></tr>`;
       })
       .join("") ||

@@ -860,7 +860,7 @@ function renderRebalance() {
         " \u2192 " +
         pct0(x.targetWt || 0) +
         '</td><td style="text-align:right"><button class="btn sec2" style="font-size:10px;padding:3px 8px" data-act="rbDraftOne" data-args="' +
-        x.ticker +
+        escapeHtml(x.ticker) +
         "," +
         x.px +
         "," +
@@ -1719,11 +1719,11 @@ window.showCompanyDetail = function (tk) {
     "</span></h2>";
   h +=
     '<div class="mini" style="margin-top:4px;color:var(--text2)">' +
-    (m.cat || "\u2014") +
+    escapeHtml(m.cat || "\u2014") +
     " \u00B7 " +
-    (m.cycle || "\u2014") +
+    escapeHtml(m.cycle || "\u2014") +
     " \u00B7 " +
-    (m.style || "\u2014") +
+    escapeHtml(m.style || "\u2014") +
     " \u00B7 Profile: " +
     (prof ? prof.label : "\u2014") +
     "</div></div>";
@@ -1860,7 +1860,7 @@ window.showCompanyDetail = function (tk) {
     pb += trow(
       "Comparison basis",
       _pr.basis === "category"
-        ? (m.cat || "\u2014") + " (same category)"
+        ? escapeHtml(m.cat || "\u2014") + " (same category)"
         : "Broad sector (" + (prof ? prof.label : "\u2014") + ")",
       "",
       "Which peer set this name is compared against. Same-category peers are preferred when at least 4 exist (most apples-to-apples); otherwise it falls back to the broader sector profile.",
@@ -1965,7 +1965,7 @@ window.showCompanyDetail = function (tk) {
     h += sec(
       "\ud83d\udca1 Signal Reasons",
       '<ul style="margin:0;padding-left:16px">' +
-        sig.reasons.map((x) => "<li>" + x + "</li>").join("") +
+        sig.reasons.map((x) => "<li>" + escapeHtml(x) + "</li>").join("") +
         "</ul>",
     );
   }
@@ -1973,7 +1973,7 @@ window.showCompanyDetail = function (tk) {
   // Action: draft pending
   h +=
     '<div style="text-align:center;margin-top:14px"><button class="btn" data-act="draftPendingFromDetail" data-args="' +
-    tk +
+    escapeHtml(tk) +
     '">\u2795 Draft pending order for ' +
     escapeHtml(tk) +
     "</button></div>";
