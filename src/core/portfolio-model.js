@@ -544,8 +544,12 @@ export function planTrades(targets, positions, cash, helpers, opts) {
   }
   rows.sort((a, b) => b.tgtWt - a.tgtWt);
 
-  const deployed = buys.reduce((s, b) => s + b.cost, 0);
-  const holdCash = Math.max(0, (_num(cash) ? cash : 0) - deployed);
+  // Left as cash = what's left of the buy budget (new cash, plus trim proceeds
+  // when they are recycled). Trim proceeds that are NOT recycled are still cash
+  // after the trades, so the post-trade readout adds them back below.
+  const holdCash = Math.max(0, remaining);
+  const trimNet = sells.reduce((s, x) => s + (_num(x.net) ? x.net : 0), 0);
+  const postCash = holdCash + (o.recycleTrims ? 0 : trimNet);
   if (holdCash > EPS && buyCands.length === 0)
     notes.push(
       "No name clears the attractiveness bar - holding cash to wait for a better entry.",
@@ -572,7 +576,7 @@ export function planTrades(targets, positions, cash, helpers, opts) {
   for (const s of sells)
     postVal[s.ticker] = Math.max(0, (postVal[s.ticker] || 0) - s.qty * s.price);
   const investedPost = Object.values(postVal).reduce((s, v) => s + v, 0);
-  const totalPost = investedPost + holdCash;
+  const totalPost = investedPost + postCash;
   // Prefer the held position's metadata; fall back to the candidate metadata
   // for names bought this run that weren't previously held (so they group by
   // their real cat/cyc/sty rather than defaulting to "Uncategorized").
@@ -632,7 +636,7 @@ export function planTrades(targets, positions, cash, helpers, opts) {
     styles: groupBy("sty", "Unclassified"),
     wAttract: wABase > 0 ? wA / wABase : null,
     wVol: wVBase > 0 ? wV / wVBase : null,
-    cashPct: totalPost > 0 ? holdCash / totalPost : 0,
+    cashPct: totalPost > 0 ? postCash / totalPost : 0,
     investedPost,
     totalPost,
   };

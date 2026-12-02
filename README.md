@@ -143,6 +143,8 @@ The Dividends tab is the most feature-rich area.
     while a deep calendar smooths noise without lagging behind a real,
     recent step-change.
   - **Only Ordinary dividends** feed the forecast (Exceptional = one-off).
+  - **Lapsed payers are dropped**: a ticker that paid nothing this year or last
+    year is treated as having stopped and is not forecast.
   - **Current-year gap-fill**: for a past-paying ticker with no announced payment
     yet this year, the still-upcoming payments are forecast; already-passed or
     already-recorded payments are not re-injected.
@@ -379,13 +381,14 @@ connections.test.js          connection-manifest checker + no-hardcoded-CSV-colu
 sector-icon.test.js          every sector maps to a distinct, non-default icon
 market-session.test.js       CSE trading-phase boundary classification
 divcal-merge.test.js         calendar upsert: add / update / keep old years / Ord+Exc same date
-dividend-forecast.test.js    slots, level+trend, current-year gap-fill, split flag, tax-net income
+dividend-forecast.test.js    slots, level+trend, current-year gap-fill, lapsed payers, split flag, tax-net income
 value-history.test.js        holdings/cost-basis-as-of-date, value curve, carry-forward,
                              lifetime-return line (== dashboard KPI), benchmark rebasing
 portfolio-model.test.js      rebalance engine: volatility (weekly-fund spacing),
                              capped target weights, pinned overrides, trade
                              planning, DCA, cash-idle, tax-lot trim order,
-                             skipped-reasons, projected-portfolio readout
+                             skipped-reasons, projected-portfolio readout (incl. trim
+                             proceeds left as cash)
 backup-crypto.test.js        encrypted-backup round-trip, wrong-password, tamper
 ipo-fees.test.js             IPO subscription fees match real statements to the centime (LPH, NRJ),
                              any broker; ignored on sells/funds; manual total wins; CSV round-trip

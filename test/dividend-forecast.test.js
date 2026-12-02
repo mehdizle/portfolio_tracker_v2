@@ -23,6 +23,15 @@ describe("buildForecast", () => {
     expect(fc.targetYear).toBe(2026);
   });
 
+  it("does not forecast a ticker that stopped paying", () => {
+    // OLD last paid in 2023; with refYear 2025 it skipped both 2024 and 2025.
+    const cal = [ev("OLD", 2022, 5), ev("OLD", 2023, 5), ev("ATW", 2024, 20)];
+    const fc = buildForecast(cal, 2025);
+    expect(fc.rows.map((r) => r.ticker)).toEqual(["ATW"]);
+    expect(projectedCalendar(cal, 2025).some((e) => e.ticker === "OLD")).toBe(
+      false,
+    );
+  });
   it("uses flat method with a single year of history", () => {
     const fc = buildForecast([ev("ATW", 2025, 20)], 2025);
     const r = fc.rows.find((x) => x.ticker === "ATW");

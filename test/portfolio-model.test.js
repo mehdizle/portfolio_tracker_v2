@@ -296,6 +296,25 @@ describe("planTrades", () => {
     expect(r.skipped.find((s) => s.ticker === "NEW")).toBeFalsy();
   });
 
+  it("counts trim proceeds in the cash left over after the plan", () => {
+    // A trades above fair value -> trimmed 8 @ 200 = 1600 net. B is the buy.
+    const t = { weights: { A: 0.2, B: 0.8 }, attract: { A: 1, B: 2 } };
+    const pos = [
+      { ticker: "A", cat: "X", held: 10, price: 200, value: 2000, fv: 150 },
+      { ticker: "B", cat: "Y", held: 0, price: 300, value: 0 },
+    ];
+    // Recycled: the 1600 is the buy budget; whatever buys don't use is held.
+    const rec = planTrades(t, pos, 0, H, { maxBuys: 5, recycleTrims: true });
+    const sold = rec.sells.reduce((s, x) => s + x.net, 0);
+    const spent = rec.buys.reduce((s, b) => s + b.cost, 0);
+    expect(sold).toBeCloseTo(1600, 6);
+    expect(rec.holdCash).toBeCloseTo(sold - spent, 6);
+    // Not recycled: no buy budget, but the proceeds are still cash afterwards.
+    const keep = planTrades(t, pos, 0, H, { maxBuys: 5 });
+    expect(keep.buys).toHaveLength(0);
+    expect(keep.holdCash).toBe(0);
+    expect(keep.readout.cashPct).toBeCloseTo(1600 / 2000, 6);
+  });
   it("holds cash when nothing clears the min-attractiveness bar", () => {
     const t = { weights: { A: 1.0 }, attract: { A: 0.3 } };
     const pos = [{ ticker: "A", cat: "X", held: 0, price: 100, value: 0 }];
