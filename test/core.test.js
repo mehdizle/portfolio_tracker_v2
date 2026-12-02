@@ -371,6 +371,27 @@ describe("split-order courtage (Attijari per-order minimum)", () => {
     expect(-(fSmall.net + fBig.net)).toBeCloseTo(3093.61, 2);
   });
 
+  it("never gives a fill negative courtage when several fills are under the floor", () => {
+    // 3 fills of 1 sh @ 100 (300 gross): per-fill minimums give 3 x 10 = 30,
+    // but the order owes max(1% x 300, 10) = 10. The 20 excess is more than
+    // the largest fill carries, so it spills onto the next fill.
+    const fill = (date) => ({
+      date,
+      ticker: "ZDJ",
+      action: "BUY",
+      qty: 1,
+      price: 100,
+      pea: true,
+      broker: "attijari",
+    });
+    const rows = annotateOrderCourtage(
+      ["2026-09-03", "2026-09-04", "2026-09-07"].map(fill),
+      CTX_PEA,
+    );
+    const court = rows.map((r) => r._courtageOverride);
+    court.forEach((c) => expect(c).toBeGreaterThanOrEqual(0));
+    expect(court.reduce((s, v) => s + v, 0)).toBeCloseTo(10, 2);
+  });
   it("does NOT change split orders where every fill clears the floor (ARD case)", () => {
     // 3@439 + 3@438.9: each fill's 1% (~13.17) already exceeds the 10 floor,
     // so no per-order adjustment; fees identical to per-fill.

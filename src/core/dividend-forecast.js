@@ -50,6 +50,10 @@ const LEVEL_WINDOW = 5; // years used for the recency-weighted level.
 // 3-year newcomer - the projected AMOUNT is unchanged (still LEVEL_WINDOW-based),
 // only the confidence signal improves.
 const CONSISTENCY_MAX_YEARS = 10;
+// A ticker whose last ordinary payment is older than this many years before
+// refYear is treated as having stopped paying and is not forecast. 1 = it must
+// have paid this year or last year.
+const LAPSED_AFTER_YEARS = 1;
 const REAL_MATCH_MONTHS = 1; // a real/recorded event within +/-1 month of a slot
 // counts as "that slot already happened" (allows for a payment date drifting a
 // few weeks year to year) without cross-suppressing an adjacent slot.
@@ -276,6 +280,9 @@ export function buildForecast(divcal, refYear, opts) {
     const years = Object.keys(byYear)
       .map(Number)
       .sort((a, b) => a - b);
+    // Stopped paying (nothing this year or last year): don't project it.
+    if (!years.length || years[years.length - 1] < refYear - LAPSED_AFTER_YEARS)
+      continue;
     const projectedDps =
       Math.round(slots.reduce((sum, s) => sum + s.projectedAmt, 0) * 10000) /
       10000;

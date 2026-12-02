@@ -274,10 +274,19 @@ export function annotateOrderCourtage(rows, ctx) {
     // Only adjust when per-fill minimums inflated the total above the true
     // per-order courtage (i.e. at least one fill was below the floor).
     if (sumPer - orderCourt > 0.005) {
-      let li = 0;
-      for (let i = 1; i < grosses.length; i++)
-        if (grosses[i] > grosses[li]) li = i;
-      perFill[li] = perFill[li] - (sumPer - orderCourt);
+      // Take the excess off the largest fill first. When the order has several
+      // tiny fills the excess can exceed what one fill carries, so spill the
+      // remainder onto the next-largest fills; no fill goes below zero.
+      let excess = sumPer - orderCourt;
+      const byGross = grosses
+        .map((v, i) => i)
+        .sort((x, y) => grosses[y] - grosses[x] || x - y);
+      for (const i of byGross) {
+        if (excess <= 0) break;
+        const take = Math.min(perFill[i], excess);
+        perFill[i] -= take;
+        excess -= take;
+      }
       g.forEach((x, i) => {
         x.t._courtageOverride = roundMoney(perFill[i]);
       });
