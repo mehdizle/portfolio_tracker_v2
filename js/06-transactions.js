@@ -297,9 +297,9 @@ function renderTxns(enriched) {
             ? "b-sell"
             : "b-wait";
       const rowStyle = t.auto ? ' style="background:rgba(245,158,11,.10)"' : "";
-      return `<tr${rowStyle}><td class="center"><input type="checkbox" class="txnChk" data-idx="${i}"></td><td class="l">${t.date}</td><td class="l"><b>${escapeHtml(t.ticker)}</b>${t.auto ? ' <span class="chip nis-cell" style="background:rgba(245,158,11,.18);color:var(--warn);cursor:help" data-tip="' + tipRef(autoDivTip(t)) + '">auto \u24D8</span>' : ""}${typeof t.total === "number" && t.total > 0 ? ' <span class="chip" style="background:rgba(56,189,248,.15);color:var(--info)" data-tip="Manual total \u2014 custom fees (e.g. OPCVM)">manual</span>' : ""}</td>
+      return `<tr${rowStyle}><td class="center"><input type="checkbox" class="txnChk" data-idx="${i}"></td><td class="l">${escapeHtml(t.date)}</td><td class="l"><b>${escapeHtml(t.ticker)}</b>${t.auto ? ' <span class="chip nis-cell" style="background:rgba(245,158,11,.18);color:var(--warn);cursor:help" data-tip="' + tipRef(autoDivTip(t)) + '">auto \u24D8</span>' : ""}${typeof t.total === "number" && t.total > 0 ? ' <span class="chip" style="background:rgba(56,189,248,.15);color:var(--info)" data-tip="Manual total \u2014 custom fees (e.g. OPCVM)">manual</span>' : ""}</td>
       <td class="l" style="color:var(--text2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml((M[t.ticker] && M[t.ticker].name) || "")}">${escapeHtml((M[t.ticker] && M[t.ticker].name) || "\u2014")}</td>
-      <td class="l"><span class="badge ${ac}">${t.action}</span>${e.ipo ? ' <span class="chip" data-tip="IPO subscription: offering fees applied instead of the broker\'s normal fees">IPO</span>' : ""}</td><td>${money(t.qty, t.qty % 1 ? 3 : 0)}</td>
+      <td class="l"><span class="badge ${ac}">${escapeHtml(t.action)}</span>${e.ipo ? ' <span class="chip" data-tip="IPO subscription: offering fees applied instead of the broker\'s normal fees">IPO</span>' : ""}</td><td>${money(t.qty, t.qty % 1 ? 3 : 0)}</td>
       <td>${money(t.price)}</td><td>${e.fees != null ? money(e.fees) : "\u2014"}</td><td>${e.tax != null ? money(e.tax) : "\u2014"}</td>
       <td class="${e.ttc != null ? "nis-cell" : ""}" style="${e.ttc != null ? "cursor:help" : ""}" data-tip="${e.ttc != null ? tipRef(ttcTipHTML(t, e)) : ""}">${e.ttc != null ? money(e.ttc) : "\u2014"} ${e.ttc != null ? '<span style="color:var(--muted)">\u24D8</span>' : ""}</td><td class="${cls(e.net)} ${e.net != null ? "nis-cell" : ""}" style="${e.net != null ? "cursor:help" : ""}" data-tip="${e.net != null ? tipRef(ttcTipHTML(t, e)) : ""}">${e.net != null ? money(e.net) : "\u2014"} ${e.net != null ? '<span style="color:var(--muted)">\u24D8</span>' : ""}</td>
       <td style="text-align:center">${t.pea ? '<span class="chip" style="background:rgba(56,189,248,.15);color:var(--info)">PEA</span>' : "Reg"}</td>
@@ -312,7 +312,7 @@ function renderTxns(enriched) {
 function renderTickerList() {
   document.getElementById("tickerList").innerHTML = Object.keys(M)
     .sort()
-    .map((t) => `<option value="${t}">`)
+    .map((t) => `<option value="${escapeHtml(t)}">`)
     .join("");
 }
 window.delTxn = async function (i) {

@@ -761,7 +761,7 @@ function eRenderBillWarn() {
   el.innerHTML = `<div style="border:1px solid var(--warn);border-left:4px solid var(--warn);border-radius:10px;padding:9px 13px;background:color-mix(in srgb,var(--warn) 10%,transparent);font-size:13px">
     \u26A0\uFE0F <b>${eFmt(untaggedAmt)} MAD of shared bills isn't tagged to a payer</b> (MD / BT).
     The settlement only splits tagged bills, so this amount is currently ignored.
-    <span class="mini" style="display:block;margin-top:3px;opacity:.85">Untagged: ${names}</span></div>`;
+    <span class="mini" style="display:block;margin-top:3px;opacity:.85">Untagged: ${escapeHtml(names)}</span></div>`;
 }
 
 // ---- Category breakdown donut: shared bills by category ----
@@ -1941,8 +1941,8 @@ function eRenderLog() {
       }
       const _rz = eRz(r, bk.key);
       body += `<tr style="${_rz ? "" : "opacity:.5"};border-bottom:1px solid var(--border-l)">
-        <td style="text-align:center;padding:2px 4px"><input type="checkbox" data-li="${i}" data-rzk="${bk.key}" ${_rz ? "checked" : ""} data-tip="Mark ${bk.label} realized for ${r.month}" style="accent-color:var(--primary2);width:14px;height:14px;cursor:pointer"></td>
-        <td style="padding:2px 4px"><input data-li="${i}" data-lk="month" value="${r.month}" style="${inpM}"></td>
+        <td style="text-align:center;padding:2px 4px"><input type="checkbox" data-li="${i}" data-rzk="${bk.key}" ${_rz ? "checked" : ""} data-tip="Mark ${bk.label} realized for ${escapeHtml(r.month)}" style="accent-color:var(--primary2);width:14px;height:14px;cursor:pointer"></td>
+        <td style="padding:2px 4px"><input data-li="${i}" data-lk="month" value="${escapeHtml(r.month)}" style="${inpM}"></td>
         <td style="text-align:right;padding:2px 4px;position:relative">${flag}${amtCell}</td>
         <td style="padding:2px 4px">${noteCell}</td>
         <td style="text-align:center;padding:2px 4px"><span data-ldel="${i}" data-tip="Remove month" style="cursor:pointer;color:var(--text2);opacity:.5;font-size:13px">\u2715</span></td>
@@ -2338,7 +2338,7 @@ function eRenderForward() {
     body.innerHTML = rows
       .map(
         (r) => `<tr>
-      <td>${r.month}</td>
+      <td>${escapeHtml(r.month)}</td>
       <td style="text-align:right">${eFmt(r.leftover)}</td>
       <td style="text-align:right;color:${r.planned < 0 ? "var(--error)" : "var(--text2)"}">${eFmt(r.planned)}</td>
       <td style="text-align:right;font-weight:700;color:${r.net < 0 ? "var(--error)" : "var(--success)"}">${eFmt(r.net)}</td>

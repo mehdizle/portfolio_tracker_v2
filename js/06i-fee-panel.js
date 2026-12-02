@@ -53,12 +53,12 @@ function renderBrokerFeeForm() {
   const f = bk.fees;
   let h =
     '<div class="fee-sub">' +
-    bk.name +
+    escapeHtml(bk.name) +
     ' <span class="mini">\u2014 trading fees</span></div>';
   h += '<div class="fee-fields" style="margin-top:8px">';
   h +=
     '<label data-tip="Display name for this broker, shown in the Broker dropdowns on transactions and pending orders."><span>Broker name</span> <input type="text" id="bk_name" value="' +
-    bk.name +
+    escapeHtml(bk.name) +
     '"></label>';
   h +=
     '<label data-tip="Which fee model this broker uses. Rate-based = sum of percentage commissions plus a fixed courier fee (typical Regular account). Courtage-based = a single courtage % with a per-order minimum plus settlement and exchange fees (typical PEA). Changing this resets the fields to that model\'s defaults."><span>Fee formula</span> <select id="bk_feeType"><option value="regular"' +

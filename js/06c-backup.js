@@ -909,7 +909,7 @@ document.getElementById("txnEditSel").onclick = () => {
     body = document.getElementById("bulkEditBody");
   const tickerOpts = Object.keys(M)
     .sort()
-    .map((t) => `<option value="${t}">`)
+    .map((t) => `<option value="${escapeHtml(t)}">`)
     .join("");
   const brokerOpts = (cur) =>
     Object.keys(BROKERS)
@@ -926,7 +926,7 @@ document.getElementById("txnEditSel").onclick = () => {
       const curBroker = txnBroker(t);
       const isOpc = isOpcvmTxn(t);
       return `<div class="behdr" data-idx="${i}" style="${GRID}">
-      <input type="date" class="beDate" value="${t.date}" style="width:100%;box-sizing:border-box">
+      <input type="date" class="beDate" value="${escapeHtml(t.date)}" style="width:100%;box-sizing:border-box">
       <input list="beTickersTxn" class="beTicker" value="${escapeHtml(t.ticker)}" placeholder="ticker" style="width:100%;box-sizing:border-box">
       <select class="beAction" style="width:100%;box-sizing:border-box"><option${t.action === "BUY" ? " selected" : ""}>BUY</option><option${t.action === "SELL" ? " selected" : ""}>SELL</option><option${t.action === "DIV" ? " selected" : ""}>DIV</option></select>
       <input type="number" step="any" class="beQty" value="${t.qty}" placeholder="qty" style="width:100%;box-sizing:border-box">
