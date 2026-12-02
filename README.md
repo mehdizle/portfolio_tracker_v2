@@ -157,8 +157,11 @@ The Dividends tab is the most feature-rich area.
     on held shares (with a gross → fees → tax → net tooltip).
 - **Dashboard KPIs** — "Income · next year" (next calendar year's total),
   "Received this year" (dynamic), "YTD Yield", and "Next-year Yield" feed off the
-  same forecast; the Dashboard "Upcoming Dividends" card includes forecast
-  fill-ins for the next 3 months.
+  same forecast. The Dashboard "Upcoming Dividends" card, the Dashboard Income
+  outlook (next 90 days / 12 months) and the Dividends-tab "Income · next 90d"
+  share one computation: announced payments plus forecast fill-ins on shares
+  eligible at the ex-date, including payments from the last 30 days that aren't
+  recorded yet, so they always agree.
 
 ---
 
