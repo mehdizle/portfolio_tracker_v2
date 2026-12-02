@@ -160,7 +160,18 @@ function renderBrokerFeeForm() {
   // Re-render form when fee type changes
   const ftSel = document.getElementById("bk_feeType");
   if (ftSel)
-    ftSel.onchange = () => {
+    ftSel.onchange = async () => {
+      const prevType = BROKERS[CUR_BROKER].feeType;
+      if (
+        !(await appConfirm(
+          "Switch the fee formula? This replaces " +
+            (BROKERS[CUR_BROKER].name || CUR_BROKER) +
+            "'s current fee rates with that formula's defaults.",
+        ))
+      ) {
+        ftSel.value = prevType; // keep the current formula and fees
+        return;
+      }
       BROKERS[CUR_BROKER].feeType = ftSel.value;
       // Reset fees to defaults for that type
       if (ftSel.value === "regular")

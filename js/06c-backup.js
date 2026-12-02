@@ -191,12 +191,47 @@ document.getElementById("restoreAll").onchange = (e) => {
           a.date < b.date ? -1 : 1,
         );
       } catch (e) {}
-      // Restore EVERY key present in the backup (future-proof), not just a fixed list.
-      Object.keys(dump.data).forEach((k) => {
-        if (dump.data[k] != null) localStorage.setItem(k, dump.data[k]);
-      });
-      if (mergedSnaps)
-        localStorage.setItem("casa_snapshots_v1", JSON.stringify(mergedSnaps));
+      // Restore EVERY app key present in the backup (future-proof), not just a
+      // fixed list; only this app's "casa_" keys are written. App keys the
+      // backup doesn't have are cleared, so the result really REPLACES the
+      // current data (the theme is a display preference and is kept).
+      const incomingKeys = Object.keys(dump.data).filter(
+        (k) =>
+          k.startsWith("casa_") &&
+          (typeof dump.data[k] === "string" || dump.data[k] == null),
+      );
+      const toClear = APP_LS_KEYS.filter(
+        (k) => k !== "casa_theme_v1" && dump.data[k] == null,
+      );
+      // Remember the current values so a failure part-way (e.g. storage quota)
+      // rolls back to the state before the restore instead of a mix of both.
+      const touched = [...new Set([...incomingKeys, ...toClear])];
+      if (mergedSnaps) touched.push("casa_snapshots_v1");
+      const before = {};
+      touched.forEach((k) => (before[k] = localStorage.getItem(k)));
+      try {
+        incomingKeys.forEach((k) => {
+          if (dump.data[k] != null) localStorage.setItem(k, dump.data[k]);
+        });
+        toClear.forEach((k) => localStorage.removeItem(k));
+        if (mergedSnaps)
+          localStorage.setItem(
+            "casa_snapshots_v1",
+            JSON.stringify(mergedSnaps),
+          );
+      } catch (writeErr) {
+        touched.forEach((k) => {
+          try {
+            if (before[k] == null) localStorage.removeItem(k);
+            else localStorage.setItem(k, before[k]);
+          } catch (_e) {}
+        });
+        throw new Error(
+          "could not write the backup (" +
+            (writeErr && writeErr.message) +
+            "); your previous data was kept.",
+        );
+      }
       toast("Backup restored (value history merged). Reloading.", "ok");
       setTimeout(() => location.reload(), 200);
     } catch (err) {
@@ -204,6 +239,9 @@ document.getElementById("restoreAll").onchange = (e) => {
     }
   };
   rd.readAsText(f);
+  // Reset so picking the same file again (e.g. after a wrong password) fires
+  // the change event.
+  e.target.value = "";
 };
 
 // (removed redundant tipBox engine \u2014 unified #__qtip handles all data-tip)
