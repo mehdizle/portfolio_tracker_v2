@@ -778,9 +778,9 @@ function renderTopBuys() {
         .slice(0, 2)
         .join(" ") || "buy signal"
     }">
-      <input type="checkbox" class="tb-chk" data-tk="${escapeHtml(r.ticker)}" data-act="toggleTbSel" data-args="${r.ticker},$checked" data-stop="true" ${checked} style="width:16px;height:16px;flex:none;cursor:pointer">
+      <input type="checkbox" class="tb-chk" data-tk="${escapeHtml(r.ticker)}" data-act="toggleTbSel" data-args="${escapeHtml(r.ticker)},$checked" data-stop="true" ${checked} style="width:16px;height:16px;flex:none;cursor:pointer">
       <div style="font-family:var(--mono);font-weight:800;font-size:13px;color:var(--muted);width:16px;flex:none">${i + 1}</div>
-      <div style="min-width:0;flex:1;cursor:pointer" data-act="prefillPending" data-args="${r.ticker}">
+      <div style="min-width:0;flex:1;cursor:pointer" data-act="prefillPending" data-args="${escapeHtml(r.ticker)}">
         <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.ticker)} <span class="badge ${r.sig.c}" style="font-size:9px">${r.sig.t}</span></div>
         <div class="mini" style="color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name || "")}</div>
         ${aboveTgtBadge(r.price, r.tbuy) ? '<div style="margin-top:2px">' + aboveTgtBadge(r.price, r.tbuy) + "</div>" : ""}
@@ -867,18 +867,18 @@ function renderTopSector() {
   const flag =
     conc >= 35
       ? '<span class="neg">\u26A0 ' +
-        topCat.name +
+        escapeHtml(topCat.name) +
         " " +
         conc.toFixed(0) +
         "% \u2014 concentrated</span>"
       : conc >= 25
         ? '<span style="color:var(--warn)">' +
-          topCat.name +
+          escapeHtml(topCat.name) +
           " " +
           conc.toFixed(0) +
           "% (top sector)</span>"
         : '<span class="pos">Well spread \u2014 top ' +
-          topCat.name +
+          escapeHtml(topCat.name) +
           " " +
           conc.toFixed(0) +
           "%</span>";
@@ -1136,8 +1136,8 @@ function renderSignals() {
     `<tr><td colspan="12" style="background:var(--panel2);color:var(--text2);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:7px 10px">${txt}</td></tr>`;
   let lastGrp = null;
   const rowHtml = (r) => `<tr class="${r.held ? "held-row" : ""} sig-row">
-    <td class="l" style="cursor:pointer" data-tip="Click to draft a pending order for ${escapeHtml(r.ticker)}" data-act="prefillPending" data-args="${r.ticker}" data-stop="true">${tickerBadge(r.ticker)}<b style="color:var(--primary2)">${escapeHtml(r.ticker)}</b>${r.held ? ' <span class="tag-in">held</span>' : ""}</td>
-    <td class="l" style="cursor:pointer;color:var(--text2)" data-tip="Click for full company details" data-act="showCompanyDetail" data-args="${r.ticker}" data-stop="true">${escapeHtml(r.name || "")}</td>
+    <td class="l" style="cursor:pointer" data-tip="Click to draft a pending order for ${escapeHtml(r.ticker)}" data-act="prefillPending" data-args="${escapeHtml(r.ticker)}" data-stop="true">${tickerBadge(r.ticker)}<b style="color:var(--primary2)">${escapeHtml(r.ticker)}</b>${r.held ? ' <span class="tag-in">held</span>' : ""}</td>
+    <td class="l" style="cursor:pointer;color:var(--text2)" data-tip="Click for full company details" data-act="showCompanyDetail" data-args="${escapeHtml(r.ticker)}" data-stop="true">${escapeHtml(r.name || "")}</td>
     <td class="center nis-cell" style="cursor:help" data-tip="${tipRef(signalTipHTML(r))}"><span class="badge ${r.sig.c}">${r.sig.t}</span> <span style="color:var(--muted)">\u24D8</span></td>
     <td class="${r.price != null ? "nis-cell" : ""}" style="${r.price != null ? "cursor:help" : ""}" data-tip="${r.price != null ? tipRef(priceTipHTML(r)) : ""}">${r.price != null ? money(r.price) : "\u2014"}${r.price != null && r.fv != null && r.fv > 0 ? (r.price < r.fv ? ' <span style="color:var(--success)" title="Below fair value">\u25B2</span>' : r.price > r.fv ? ' <span style="color:var(--error)" title="Above fair value">\u25BC</span>' : "") : ""}</td><td class="${r.fv != null ? "nis-cell" : ""}" style="${r.fv != null ? "cursor:help" : ""}" data-tip="${r.fv != null ? tipRef(fvTipHTML(r)) : ""}">${r.fv != null ? money(r.fv) : "\u2014"}</td>
     <td class="${r.tbuy != null ? "nis-cell" : ""}" style="${r.tbuy != null ? "cursor:help" : ""}" data-tip="${r.tbuy != null ? tipRef(tgtBuyTipHTML(r)) : ""}">${r.tbuy != null ? money(r.tbuy) : "\u2014"}</td>

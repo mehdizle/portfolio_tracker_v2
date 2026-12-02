@@ -1052,9 +1052,9 @@ function posCells(p, showDivY) {
   const divCls = p.divs > 0 ? "pos" : "";
   const priceCell =
     p.held > 0
-      ? `<td class="right" data-tip="Click to edit price" style="cursor:pointer;color:var(--info)" data-act="editPrice" data-args="${p.ticker}">${p.price != null ? money(p.price) : "set"} \u270e</td>`
+      ? `<td class="right" data-tip="Click to edit price" style="cursor:pointer;color:var(--info)" data-act="editPrice" data-args="${escapeHtml(p.ticker)}">${p.price != null ? money(p.price) : "set"} \u270e</td>`
       : `<td class="nis-cell" style="cursor:help" data-tip="Last known market price per share. This position isn't currently held, so the price is shown for reference only.">${p.price != null ? money(p.price) : "\u2014"}</td>`;
-  return `<td class="l" style="color:var(--text2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer" data-tip="Click for return waterfall" data-act="showPosWaterfall" data-args="${p.key}">${escapeHtml((M[p.ticker] && M[p.ticker].name) || "")} <span style="color:var(--muted)">\ud83d\udcca</span></td><td>${money(p.held, p.held % 1 ? 3 : 0)}</td><td>${money(p.avg)}</td>
+  return `<td class="l" style="color:var(--text2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer" data-tip="Click for return waterfall" data-act="showPosWaterfall" data-args="${escapeHtml(p.key)}">${escapeHtml((M[p.ticker] && M[p.ticker].name) || "")} <span style="color:var(--muted)">\ud83d\udcca</span></td><td>${money(p.held, p.held % 1 ? 3 : 0)}</td><td>${money(p.avg)}</td>
     <td class="nis-cell" style="${p.held > 0 ? "cursor:help" : ""}" data-tip="${p.held > 0 ? "Total cash cost basis of the shares you still hold (FIFO, including all buy fees)." : ""}">${p.held > 0 ? money(p.invested) : "\u2014"}</td>${priceCell}
     <td class="nis-cell" style="${p.held > 0 ? "cursor:help" : ""}" data-tip="${p.held > 0 ? "Current market value = shares held x live price." : ""}">${p.held > 0 ? money(p.value) : "\u2014"}</td><td class="nis-cell" style="${p.netIfSold != null ? "cursor:help" : ""}" data-tip="${p.netIfSold != null ? tipRef(netIfSoldTipHTML(p)) : ""}">${p.netIfSold != null ? money(p.netIfSold) : "\u2014"}</td><td class="${cls(p.unreal)} ${p.held > 0 ? "nis-cell" : ""}" style="${p.held > 0 ? "cursor:help" : ""}" data-tip="${p.held > 0 ? tipRef(unrealTipHTML(p)) : ""}">${p.held > 0 ? money(p.unreal) : "\u2014"}</td>
     <td class="${cls(p.realized)} ${p.realizedDetail && p.realizedDetail.length ? "nis-cell" : ""}" style="${p.realizedDetail && p.realizedDetail.length ? "cursor:help" : ""}" data-tip="${p.realizedDetail && p.realizedDetail.length ? tipRef(realizedTipHTML(p)) : ""}">${money(p.realized)}</td><td class="${divCls} ${p.divDetail && p.divDetail.length ? "nis-cell" : ""}" style="${p.divDetail && p.divDetail.length ? "cursor:help" : ""}" data-tip="${p.divDetail && p.divDetail.length ? tipRef(divTipHTML(p)) : ""}">${money(p.divs)}</td>
@@ -1097,14 +1097,14 @@ function posRow(p, showDivY) {
       ? '<span style="display:inline-block;width:12px"></span> '
       : "";
   const parent = `<tr${expandable ? ' data-cmb="' + rowId + '"' : ""}>
-    <td class="l">${caret}${tickerBadge(p.ticker)}<b>${p.ticker}</b>${posChips(p)}</td>${posCells(p, showDivY)}</tr>`;
+    <td class="l">${caret}${tickerBadge(p.ticker)}<b>${escapeHtml(p.ticker)}</b>${posChips(p)}</td>${posCells(p, showDivY)}</tr>`;
   if (!expandable) return parent;
   // Per-account child rows (hidden by default). Reuse posCells; give them a REG/PEA chip and indented ticker.
   const kids = p.children
     .map((c) => {
       const cc = { ...c, acctList: [c.isPea ? "PEA" : "Regular"] };
       return `<tr class="pos-child ${rowId}" style="display:none;background:rgba(139,92,246,.04)">
-      <td class="l" style="padding-left:26px;color:var(--text2)"><span style="opacity:.6">\u21b3</span> <b style="font-weight:600">${c.ticker}</b>${posChips(cc)}</td>${posCells(c, showDivY)}</tr>`;
+      <td class="l" style="padding-left:26px;color:var(--text2)"><span style="opacity:.6">\u21b3</span> <b style="font-weight:600">${escapeHtml(c.ticker)}</b>${posChips(cc)}</td>${posCells(c, showDivY)}</tr>`;
     })
     .join("");
   return parent + kids;
@@ -1581,7 +1581,7 @@ function renderDashDivs(pos) {
             pea: d._txnPea,
           }).net
         : divNetFor(d, q);
-      return `<tr><td class="l" style="color:var(--text2)">${d.ex_date || "\u2014"}</td>${(function () {
+      return `<tr><td class="l" style="color:var(--text2)">${escapeHtml(d.ex_date || "\u2014")}</td>${(function () {
         if (!d.ex_date)
           return '<td class="center" style="color:var(--muted)">\u2014</td>';
         const de = daysUntil(d.ex_date);
@@ -1594,25 +1594,25 @@ function renderDashDivs(pos) {
           (de < 0 ? "passed" : de + "d") +
           "</td>"
         );
-      })()}<td class="l">${d.pay_date}</td><td class="l">${(function () {
+      })()}<td class="l">${escapeHtml(d.pay_date)}</td><td class="l">${(function () {
         const recorded = d._fromTxn || divRecorded(d);
         if (recorded)
           return (
             "<b>" +
-            d.ticker +
+            escapeHtml(d.ticker) +
             '</b> <span class="chip" style="background:rgba(38,208,124,.14);color:var(--success)" data-tip="Already recorded in Transactions">\u2713 recorded</span>'
           );
         return (
           '<b><a href="#" data-act="prefillDividend" data-args="' +
-          d.ticker +
+          escapeHtml(d.ticker) +
           "," +
           d.amount +
           "," +
-          d.pay_date +
+          escapeHtml(d.pay_date) +
           "," +
-          (d.ex_date || "") +
+          escapeHtml(d.ex_date || "") +
           '" style="color:var(--primary2);text-decoration:none" data-tip="Add this dividend to Transactions (prefilled)">' +
-          d.ticker +
+          escapeHtml(d.ticker) +
           " \uFF0B</a></b>"
         );
       })()}${(function () {
