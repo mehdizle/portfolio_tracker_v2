@@ -510,6 +510,10 @@ outcomes are unaffected); they're just not written into the export. On a fresh
 device, the value curve and signal outcomes rebuild from the repo price history.
 Restoring an **older** backup that still contains these keys simply repopulates
 the caches — nothing breaks across versions.
+**Restore replaces** your current data: app data the backup doesn't contain is
+cleared (the theme is kept), and only the app's own `casa_` keys are written. If
+writing fails part-way (e.g. the browser's storage quota), everything is rolled
+back to how it was before the restore.
 
 ---
 
