@@ -20,8 +20,19 @@ on:
     # (2) add a SECOND, later run as a backup. A duplicate run is harmless: the
     # `concurrency` group serializes them and the commit step only writes when
     # the data actually changed, so at most one no-op extra run per day.
-    - cron: "17 18 * * 1-5" # 18:17 UTC - primary, off-peak minute
-    - cron: "17 20 * * 1-5" # 20:17 UTC - backup if the primary was delayed/skipped
+    #
+    # Since Nov 2026 GitHub has been starting these 6-15 h late, so there are
+    # several slots spread through the evening and night: whichever starts
+    # first records the close, the rest are no-ops (the history row is dated
+    # by the TRADING DAY from the data, not by when the job runs, so a late
+    # run can no longer mis-date or drop a close - see fetch-prices.mjs
+    # sessionInfo). A run that starts during the next session skips the
+    # history row rather than recording intraday prices.
+    - cron: "47 15 * * 1-5" # 15:47 UTC - right after the close
+    - cron: "17 18 * * 1-5" # 18:17 UTC
+    - cron: "17 20 * * 1-5" # 20:17 UTC
+    - cron: "17 23 * * 1-5" # 23:17 UTC
+    - cron: "17 2 * * 2-6" # 02:17 UTC next morning (Tue-Sat: covers Mon-Fri closes)
   workflow_dispatch: {}
 
 permissions:

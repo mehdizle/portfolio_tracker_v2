@@ -168,6 +168,10 @@ const DERIVED_COLUMNS = ["net_debt", "ebitda"];
 // hint when the user is asked to categorize it. Never applied to existing
 // records' categories (TradingView's sector taxonomy differs from the app's).
 const IDENTITY_COLUMNS = ["description", "sector"];
+// Session columns, used ONLY to date the price-history row (never stored on
+// records): `time` = open time of the daily bar the close belongs to (unix s),
+// `current_session` = whether the market is trading right now.
+const SESSION_COLUMNS = ["time", "current_session"];
 
 // `name` first (the symbol/company), then every mapped TV field (+ fallbacks)
 // and the derived-metric inputs, de-duplicated.
@@ -177,6 +181,7 @@ const COLUMNS = [
     ...FIELD_MAP.flatMap((f) => (f.fallback ? [f.tv, f.fallback] : [f.tv])),
     ...DERIVED_COLUMNS,
     ...IDENTITY_COLUMNS,
+    ...SESSION_COLUMNS,
   ]),
 ];
 
@@ -504,23 +509,97 @@ function writeDividends(result) {
   return true;
 }
 
-// Append today's closes + index levels to public/price-history.json as ONE row
-// per date (latest wins), pruned to HISTORY_MAX_ROWS. Public data only - no
-// transactions, nothing personal. This is what the app replays against the
-// (local) transaction ledger to draw the value-over-time curve + benchmark.
-function appendHistory(records, indices, fundNavs) {
-  const now = new Date();
-  // The CSE is closed on weekends, so never record a weekend row - it would only
-  // duplicate Friday's close and put a flat blip in the value-over-time chart.
-  // (The scheduled cron is Mon-Fri, but a manual/weekend dispatch could hit this.)
-  const dow = now.getUTCDay(); // 0=Sun, 6=Sat
-  if (dow === 0 || dow === 6) {
-    console.log(
-      "fetch-prices: weekend - skipping history row (market closed).",
-    );
-    return;
+// ---- Which trading day do these closes belong to? ----
+// The history row must be dated by the TRADING DAY of the prices, not by the
+// moment the job happens to run: GitHub starts scheduled workflows hours late
+// (the 18:17 UTC run routinely starts after midnight, sometimes during the
+// next session), which stamped every close with the next day, silently dropped
+// Friday's close when the late run fell on a Saturday, and recorded intraday
+// prices as a "close" when it ran during the session.
+//
+// Source of truth: each scanner row's `time` (open time of the daily bar the
+// price belongs to) -> the most common UTC date across rows. `current_session`
+// tells whether the market is trading right now (then the prices aren't a
+// close). If the scanner omits both, fall back to the clock, knowing the
+// session: Casablanca trades ~08:30-15:30 UTC (Morocco is UTC+1; TradingView is
+// 15 min delayed), so before 08:30 UTC the latest close is the previous
+// weekday's, and 08:30-15:50 UTC is intraday.
+const SESSION_OPEN_UTC_MIN = 8 * 60 + 30;
+const SESSION_CLOSED_UTC_MIN = 15 * 60 + 50;
+
+function isoDay(d) {
+  return d.toISOString().slice(0, 10);
+}
+/** Previous weekday (Mon -> Fri) of a Date, as YYYY-MM-DD (UTC). */
+function previousWeekday(d) {
+  const x = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
+  do x.setUTCDate(x.getUTCDate() - 1);
+  while (x.getUTCDay() === 0 || x.getUTCDay() === 6);
+  return isoDay(x);
+}
+
+/**
+ * Trading-session facts from a scanner payload (pure; `now` injectable).
+ * Returns { day: "YYYY-MM-DD" | null, inSession: bool, source: string }.
+ */
+function sessionInfo(payload, now = new Date()) {
+  const rows = (payload && payload.data) || [];
+  const iT = COLUMNS.indexOf("time"),
+    iS = COLUMNS.indexOf("current_session");
+  const days = {};
+  let open = 0,
+    known = 0;
+  for (const r of rows) {
+    const d = r.d || [];
+    const t = d[iT];
+    if (typeof t === "number" && isFinite(t) && t > 0) {
+      const k = isoDay(new Date(t * 1000));
+      days[k] = (days[k] || 0) + 1;
+    }
+    const s = d[iS];
+    if (typeof s === "string" && s) {
+      known++;
+      if (s === "market") open++;
+    }
   }
-  const today = now.toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
+  const best = Object.keys(days).sort(
+    (a, b) => days[b] - days[a] || (a < b ? 1 : -1),
+  )[0];
+  const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const weekday = now.getUTCDay() !== 0 && now.getUTCDay() !== 6;
+  const clockInSession =
+    weekday && mins >= SESSION_OPEN_UTC_MIN && mins < SESSION_CLOSED_UTC_MIN;
+  const inSession = known ? open > known / 2 : clockInSession;
+  if (best) return { day: best, inSession, source: "bar time" };
+  // Clock fallback: after the close (weekday) it's today; otherwise the latest
+  // close is the previous weekday's (covers pre-open, weekends).
+  const day =
+    weekday && mins >= SESSION_CLOSED_UTC_MIN
+      ? isoDay(now)
+      : previousWeekday(now);
+  return { day, inSession, source: "clock" };
+}
+
+// Append the trading day's closes + index levels to public/price-history.json
+// as ONE row per date (latest wins), pruned to HISTORY_MAX_ROWS. Public data
+// only - no transactions, nothing personal. This is what the app replays
+// against the (local) transaction ledger to draw the value-over-time curve.
+function appendHistory(records, indices, fundNavs, session) {
+  const info = session || sessionInfo(null);
+  // Prices taken while the market is open aren't a close: don't record them
+  // (a later post-close run writes the real one). Fund NAVs below still apply.
+  const skipStocks = info.inSession;
+  if (skipStocks)
+    console.log(
+      "fetch-prices: market in session - not recording intraday prices as a close.",
+    );
+  const today = info.day; // the TRADING day of these prices
+  if (!skipStocks)
+    console.log(
+      `fetch-prices: history row dated ${today} (from ${info.source}).`,
+    );
   const closes = {};
   for (const r of records) if (r.price != null) closes[r.ticker] = r.price;
 
@@ -536,13 +615,23 @@ function appendHistory(records, indices, fundNavs) {
   // One row per date: drop any existing same-day row, then append the fresh one
   // (today's stock closes + index levels). Fund NAVs are placed separately, on
   // their OWN pricing date, below.
-  hist.rows = hist.rows.filter((r) => r && r.date !== today);
-  hist.rows.push({
-    date: today,
-    masi: indices.masi,
-    msi20: indices.msi20,
-    closes,
-  });
+  if (!skipStocks) {
+    // Keep any fund NAVs already placed on this date (they're dated by ASFIM,
+    // independently), then replace the stock closes + index levels.
+    const prevRow = hist.rows.find((r) => r && r.date === today);
+    const fundTks = new Set(Object.keys(loadFundIsins()));
+    const keep = {};
+    if (prevRow && prevRow.closes)
+      for (const [tk, v] of Object.entries(prevRow.closes))
+        if (!(tk in closes) && fundTks.has(tk)) keep[tk] = v;
+    hist.rows = hist.rows.filter((r) => r && r.date !== today);
+    hist.rows.push({
+      date: today,
+      masi: indices.masi,
+      msi20: indices.msi20,
+      closes: { ...keep, ...closes },
+    });
+  }
 
   // Place each OPCVM fund NAV on ITS OWN date (from ASFIM), not on `today`.
   // Weekly funds (HEBDOMADAIRE) price ~once/week, so the latest NAV belongs on
@@ -611,7 +700,7 @@ async function main() {
     fetchFundNavs(),
     fetchDividends(),
   ]);
-  appendHistory(records, indices, fundNavs);
+  appendHistory(records, indices, fundNavs, sessionInfo(payload));
   // Refresh the dividend calendar (public/dividends.json) in the same run. The
   // app upserts it into its calendar on load; best-effort, never blocks prices.
   try {
@@ -689,7 +778,14 @@ async function main() {
 }
 
 // Exported for tests (test/fetch-prices.test.js) - pure, no network.
-export { FIELD_MAP, COLUMNS, toRecords, issuerKey };
+export {
+  FIELD_MAP,
+  COLUMNS,
+  toRecords,
+  issuerKey,
+  sessionInfo,
+  previousWeekday,
+};
 
 // Run only when executed directly (`node scripts/fetch-prices.mjs`, as the
 // workflow does) - importing the module from a test must not hit the network.

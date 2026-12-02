@@ -254,7 +254,7 @@ document.getElementById("clearTV").onclick = () => {
           ")" +
           (doc._count ? " \u00B7 " + doc._count + " tickers" : "") +
           (f.staleDays >= 1
-            ? ' \u00B7 <span style="color:var(--muted)">daily refresh runs 18:00 UTC \u00B7 <a href="' +
+            ? ' \u00B7 <span style="color:var(--muted)">refreshed after each market close (GitHub can start it hours late) \u00B7 <a href="' +
               REFRESH_URL +
               '" target="_blank" rel="noopener" style="color:var(--primary2)">refresh now</a></span>'
             : "")
@@ -268,7 +268,7 @@ document.getElementById("clearTV").onclick = () => {
           f.when.toLocaleString() +
           " (" +
           f.text +
-          "). Click to apply. Daily refresh runs 18:00 UTC."
+          "). Click to apply. Refreshed after each market close."
         : "Load the latest auto-fetched prices (updated daily by CI).";
       gBtn.classList.toggle("stale", !!(f && f.staleDays >= 1));
     }
