@@ -520,6 +520,11 @@ async function fetchDividends() {
 
 // Write public/dividends.json from the fetched rows. Skips writing when the
 // row set is unchanged (avoids empty-diff commits). Returns true if written.
+// The calendar only grows or drifts slowly; losing more than half of it in one
+// run means the source page came back partial.
+function dividendsShrank(count, prevCount) {
+  return prevCount >= 10 && count < prevCount * 0.5;
+}
 function writeDividends(result) {
   if (!result || !result.rows.length) {
     console.log("fetch-prices: no mapped dividends parsed - leaving as-is.");
@@ -537,6 +542,14 @@ function writeDividends(result) {
   if (existsSync(DIVIDENDS_OUT)) {
     try {
       const prev = JSON.parse(readFileSync(DIVIDENDS_OUT, "utf8"));
+      const prevN = Array.isArray(prev.rows) ? prev.rows.length : 0;
+      if (dividendsShrank(result.rows.length, prevN)) {
+        console.warn(
+          `fetch-prices: only ${result.rows.length} dividends vs ${prevN} before - ` +
+            "looks like a partial page, leaving dividends.json as-is.",
+        );
+        return false;
+      }
       if (
         JSON.stringify(prev.rows) === JSON.stringify(result.rows) &&
         JSON.stringify(prev._unmapped || []) === JSON.stringify(result.unmapped)
@@ -647,6 +660,18 @@ function sessionInfo(payload, now = new Date()) {
  * stock closes is NEVER touched: a close recorded on the day wins.
  * Returns { rows, filled: [day] }.
  */
+/**
+ * Merge two { day: { TICKER: close } } backfill sources PER DAY (pure). `b`
+ * wins on a ticker present in both; a ticker only one source has is kept. A
+ * plain object spread would replace a whole day and drop those tickers.
+ */
+function mergeBars(a, b) {
+  const out = {};
+  for (const src of [a, b])
+    for (const [day, cells] of Object.entries(src || {}))
+      out[day] = { ...(out[day] || {}), ...(cells || {}) };
+  return out;
+}
 function backfillRows(rows, prevBars, idxPrev, fundTks) {
   let out = rows.slice();
   const filled = [];
@@ -824,10 +849,12 @@ function appendHistory(records, indices, fundNavs, session) {
       for (const [tk, v] of Object.entries(prevRow.closes))
         if (!(tk in closes) && fundTks.has(tk)) keep[tk] = v;
     hist.rows = hist.rows.filter((r) => r && r.date !== today);
+    // A failed index fetch gives null: keep a level an earlier run already
+    // recorded for this day instead of blanking it.
     hist.rows.push({
       date: today,
-      masi: indices.masi,
-      msi20: indices.msi20,
+      masi: indices.masi ?? (prevRow && prevRow.masi) ?? null,
+      msi20: indices.msi20 ?? (prevRow && prevRow.msi20) ?? null,
       // stocks first, then kept fund cells: same key order as a row written
       // the usual way, so an unchanged row serializes identically
       closes: { ...closes, ...keep },
@@ -912,6 +939,26 @@ function appendHistory(records, indices, fundNavs, session) {
   );
 }
 
+// A scan returning far fewer stocks than the last run is a partial response,
+// not a wave of delistings: writing it would drop those stocks' prices and
+// their history row. Below this share of the previous count, abort.
+const MIN_SCAN_SHARE = 0.8;
+function scanLooksTruncated(count, prevCount) {
+  return prevCount > 0 && count < prevCount * MIN_SCAN_SHARE;
+}
+// Stock records in the previous prices.json (fund NAV records excluded).
+function previousStockCount() {
+  try {
+    if (!existsSync(OUT)) return 0;
+    const prev = JSON.parse(readFileSync(OUT, "utf8"));
+    const funds = new Set(Object.keys(loadFundIsins()));
+    let n = 0;
+    for (const r of prev.records || []) if (r && !funds.has(r.ticker)) n++;
+    return n;
+  } catch (_e) {
+    return 0;
+  }
+}
 async function main() {
   let payload;
   try {
@@ -924,6 +971,14 @@ async function main() {
   if (!records.length) {
     console.error(
       "fetch-prices: no records parsed - aborting (not overwriting)",
+    );
+    process.exit(1);
+  }
+  const prevStocks = previousStockCount();
+  if (scanLooksTruncated(records.length, prevStocks)) {
+    console.error(
+      `fetch-prices: only ${records.length} stocks vs ${prevStocks} last run - ` +
+        "looks like a truncated scan, aborting (not overwriting)",
     );
     process.exit(1);
   }
@@ -944,7 +999,7 @@ async function main() {
   appendHistory(records, indices, fundNavs, {
     ...sess,
     // scanner previous bars win on overlap (documented source; equal anyway)
-    prevBars: { ...chart.stocks, ...previousBars(payload) },
+    prevBars: mergeBars(chart.stocks, previousBars(payload)),
     idxHist: chart.idx,
   });
   // Refresh the dividend calendar (public/dividends.json) in the same run. The
@@ -1035,6 +1090,9 @@ export {
   backfillRows,
   fillIndexGaps,
   chartGapDays,
+  mergeBars,
+  scanLooksTruncated,
+  dividendsShrank,
 };
 
 // Run only when executed directly (`node scripts/fetch-prices.mjs`, as the

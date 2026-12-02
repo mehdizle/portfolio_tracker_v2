@@ -358,7 +358,11 @@ undocumented websocket feed, best-effort) and fills any day with no row or a
 missing MASI/MSI20 level (rows marked `backfilled: true`), never overwriting a
 recorded close. So the weekly Saturday runs rebuild any part of the week that
 delayed jobs missed. If the chart feed is unavailable, the scanner's two
-previous daily bars still cover the last three trading days. GitHub pauses scheduled workflows after
+previous daily bars still cover the last three trading days. A run whose scan
+returns under 80% of the last run's stocks aborts without writing (a partial
+response), a failed index fetch keeps a MASI/MSI20 level already recorded for
+that day, and a dividend calendar that lost more than half its rows is left
+as-is. GitHub pauses scheduled workflows after
 ~60 days of no repo activity, so a very long absence can stop collection until
 the next push or manual run.
 
@@ -398,7 +402,9 @@ tv-fields.test.js            TradingView metric meaning/units on both paths: 52-
                              FCF red flag skipped for banks/insurers/REITs, dividend-calendar
                              issuer matching that ignores legal suffixes (SA, S.A., SCA...),
                              history rows dated by the trading day (late runs, weekends, in-session),
-                             backfill of missed days + index gaps (previous bars / chart history)
+                             backfill of missed days + index gaps (previous bars / chart history),
+                             per-day merge of backfill sources, truncated-scan and shrinking
+                             dividend-calendar guards
 tv-chart-history.test.js     TradingView chart websocket protocol: message framing, ws frames, bars->closes
 onboarding.test.js           new-ticker (IPO) onboarding: record creation, trade-price stand-in
                              replaced by any real price, fill-only refresh, clearable stale
