@@ -678,7 +678,7 @@ function eRenderBills() {
       const bill = E_STATE.bills[+el.dataset.del];
       if (!bill) return;
       const ok = await appConfirm(
-        `Remove the bill "${bill.name || "(unnamed)"}"?`,
+        'Remove the bill "' + (bill.name || "(unnamed)") + '"?',
         { danger: true, okText: "Delete" },
       );
       if (!ok) return;
@@ -755,7 +755,11 @@ function eRenderBills() {
       const cp = bill && bill.components && bill.components[j];
       if (!cp) return;
       const ok = await appConfirm(
-        `Remove "${cp.name || "(unnamed)"}" from the ${bill.name || "bill"} breakdown?`,
+        'Remove "' +
+          (cp.name || "(unnamed)") +
+          '" from the ' +
+          (bill.name || "bill") +
+          " breakdown?",
         { danger: true, okText: "Delete" },
       );
       if (!ok) return;
@@ -1123,7 +1127,7 @@ function eRenderCarPlan() {
       const c = E_STATE.carPlan[+el.dataset.cdel];
       if (!c) return;
       const ok = await appConfirm(
-        `Remove the recurring car cost "${c.name || "(unnamed)"}"?`,
+        'Remove the recurring car cost "' + (c.name || "(unnamed)") + '"?',
         { danger: true, okText: "Delete" },
       );
       if (!ok) return;
@@ -1481,7 +1485,9 @@ function eRenderOtherPlan() {
       const c = E_STATE.otherPlan[+el.dataset.odel];
       if (!c) return;
       const ok = await appConfirm(
-        `Remove the recurring other cost "${c.name || "(unnamed)"}"?`,
+        'Remove the recurring other cost "' +
+          (c.name || "(unnamed)") +
+          '"?',
         { danger: true, okText: "Delete" },
       );
       if (!ok) return;
