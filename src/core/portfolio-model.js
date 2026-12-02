@@ -548,8 +548,8 @@ export function planTrades(targets, positions, cash, helpers, opts) {
   // when they are recycled). Trim proceeds that are NOT recycled are still cash
   // after the trades, so the post-trade readout adds them back below.
   const holdCash = Math.max(0, remaining);
-  const sellNet = sells.reduce((s, x) => s + (_num(x.net) ? x.net : 0), 0);
-  const postCash = holdCash + (o.recycleTrims ? 0 : sellNet);
+  const trimNet = sells.reduce((s, x) => s + (_num(x.net) ? x.net : 0), 0);
+  const postCash = holdCash + (o.recycleTrims ? 0 : trimNet);
   if (holdCash > EPS && buyCands.length === 0)
     notes.push(
       "No name clears the attractiveness bar - holding cash to wait for a better entry.",
