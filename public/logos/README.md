@@ -16,7 +16,11 @@ listing (IPO) gets its logo within a week of TradingView publishing one. It:
    it runs **server-side in CI**, so there is no browser CORS wall).
 2. Downloads each vector logo from TradingView's public CDN
    (`https://s3-symbol-logo.tradingview.com/<logoid>.svg`) and writes
-   `public/logos/CSEMA/<KEY>.svg`.
+   `public/logos/CSEMA/<KEY>.svg`. An SVG that contains anything but static
+   artwork (`<script>`, `on*=` handlers, links, `javascript:`/`data:` URLs,
+   external `url()`, `<foreignObject>`, `<use>`/`<image>`, entities) is
+   **rejected** and the previous file is kept: logos are served from the app's
+   own origin, so an active SVG opened directly could reach its data.
 3. **Overwrites only when the SVG content changed** (so a brand refresh or a
    corrected logo is picked up, with no empty-diff commit churn), and **never
    deletes** a logo it couldn't refresh (the last good file is kept). If any

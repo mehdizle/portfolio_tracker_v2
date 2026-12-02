@@ -16,7 +16,7 @@
 // so "ATJ ACT" -> "ATJ_ACT", matching the files the app looks up.
 
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -72,6 +72,20 @@ async function fetchLogoIds() {
 }
 
 // Download one logo SVG. Returns the SVG text, or null on any failure.
+// Logos are served from the app's own origin (github.io), so an SVG opened
+// directly in a tab runs any script it carries with access to the app's
+// localStorage. Ticker logos are static artwork, so instead of trying to
+// sanitize markup (easy to get wrong), REJECT any SVG that contains an active
+// or external construct: scripts, embedded HTML, event handlers, links,
+// javascript:/data: URLs, external url() references, entities/doctypes, or
+// animation/<use>/<image> elements. A rejected logo keeps the previous file,
+// or the app's monogram fallback. Returns the offending text, or null if safe.
+const UNSAFE_SVG =
+  /<\s*(script|foreignobject|iframe|embed|object|handler|animate\w*|set|use|image|a)\b|\bon[a-z]+\s*=|javascript:|data:|<!entity|<!doctype|xlink:href|\bhref\s*=|@import|url\s*\(\s*(?!["']?\s*#)/i;
+function unsafeSvgReason(txt) {
+  const m = UNSAFE_SVG.exec(String(txt || ""));
+  return m ? m[0] : null;
+}
 async function fetchSvg(logoid) {
   try {
     const res = await fetch(`${LOGO_CDN}/${encodeURIComponent(logoid)}.svg`, {
@@ -82,6 +96,11 @@ async function fetchSvg(logoid) {
     // Sanity: must look like an SVG (guards against an error page slipping in).
     if (!/^\s*<(\?xml|!--|svg)/i.test(txt) || !/<svg[\s>]/i.test(txt))
       return null;
+    const bad = unsafeSvgReason(txt);
+    if (bad) {
+      console.warn(`fetch-logos: rejected ${logoid}.svg (contains "${bad}")`);
+      return null;
+    }
     return txt;
   } catch (_e) {
     return null;
@@ -145,4 +164,11 @@ async function main() {
   );
 }
 
-main();
+export { unsafeSvgReason };
+// Run only when executed directly (the workflow does `node scripts/...`), so a
+// test can import the validator without hitting the network.
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+)
+  main();

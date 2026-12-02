@@ -5,9 +5,8 @@ cost basis, broker fees, capital-gains & dividend tax, a valuation/signal engine
 a fee-aware rebalance helper, a multi-year dividend calendar **and forecast**,
 monthly expenses with savings pots, and a Moroccan salary calculator. It runs
 **entirely in the browser** on `localStorage` — no server, no accounts. Your
-transactions never leave the device. The only network calls are loading
-Highcharts from its CDN and fetching two **same-origin, public-data** files the
-site publishes (`prices.json`, `price-history.json`); price data is refreshed
+transactions never leave the device. The only network calls are fetching two
+**same-origin, public-data** files the site publishes (`prices.json`, `price-history.json`); price data is refreshed
 by a scheduled GitHub Action, not by the browser.
 
 Live site: https://mehdizle.github.io/portfolio_tracker_v2/
@@ -32,8 +31,9 @@ Live site: https://mehdizle.github.io/portfolio_tracker_v2/
   both wired into CI. The first-pass warning backlog has been cleared to **zero**,
   so every rule is now **error-level** — CI's lint job fails on any new violation.
   `npm run lint` / `npm run format`.
-- **Content-Security-Policy** — a strict CSP meta tag (`script-src` self +
-  jsDelivr, no `unsafe-inline` for scripts) hardens the many `innerHTML` sinks;
+- **Content-Security-Policy** — a strict CSP meta tag (`script-src 'self'` only:
+  no third-party script origin, no `unsafe-inline` for scripts; Highcharts is
+  bundled from npm) hardens the many `innerHTML` sinks;
   works because the app uses `data-act` delegation, not inline handlers.
 - **Optional encrypted backups** — AES-GCM (WebCrypto) with a password;
   plaintext stays the default.
@@ -168,7 +168,7 @@ The Dividends tab is the most feature-rich area.
 ## Architecture
 
 ```
-index.html                 HTML shell. Loads Highcharts (CDN) + the Vite entry.
+index.html                 HTML shell. Loads the Vite entry (CSP: scripts from self only).
 styles.css                 All styles (imported by the entry, fingerprinted by Vite).
 public/                    Static files copied verbatim to the site root by Vite.
   logos/                   Per-ticker logos (SVG/PNG), by exchange or flat.
@@ -176,7 +176,8 @@ public/                    Static files copied verbatim to the site root by Vite
   prices.json              Latest TradingView snapshot (public; committed by CI).
   price-history.json       Daily closes + MASI/MSI20 levels, one row/date (public; CI).
 src/
-  main.js                  Vite entry: imports css, core-bridge, then the UI bundle.
+  main.js                  Vite entry: imports css, Highcharts, core-bridge, then the UI bundle.
+  vendor-highcharts.js     Bundles Highcharts (+ more, accessibility) from npm; sets the global.
   core-bridge.js           Sets globalThis.__core BEFORE the UI bundle evaluates.
   core/                    *** PURE, TESTED CORE (ES modules, via __core) ***
     money.js               integer-cents rounding helpers
@@ -396,7 +397,8 @@ portfolio-model.test.js      rebalance engine: volatility (weekly-fund spacing),
                              planning, DCA, cash-idle, tax-lot trim order,
                              skipped-reasons, projected-portfolio readout (incl. trim
                              proceeds left as cash)
-backup-crypto.test.js        encrypted-backup round-trip, wrong-password, tamper
+backup-crypto.test.js        encrypted-backup round-trip, wrong-password, tamper, 600k
+                             iterations, old 250k backups still restore, bounded count
 ipo-fees.test.js             IPO subscription fees match real statements to the centime (LPH, NRJ),
                              any broker; ignored on sells/funds; manual total wins; CSV round-trip
 tv-fields.test.js            TradingView metric meaning/units on both paths: 52-wk (not all-time)
@@ -407,7 +409,7 @@ tv-fields.test.js            TradingView metric meaning/units on both paths: 52-
                              history rows dated by the trading day (late runs, weekends, in-session),
                              backfill of missed days + index gaps (previous bars / chart history),
                              per-day merge of backfill sources, truncated-scan and shrinking
-                             dividend-calendar guards
+                             dividend-calendar guards, logo SVGs rejected if not static artwork
 tv-chart-history.test.js     TradingView chart websocket protocol: message framing, ws frames, bars->closes
 onboarding.test.js           new-ticker (IPO) onboarding: record creation, trade-price stand-in
                              replaced by any real price, fill-only refresh, clearable stale
@@ -438,8 +440,8 @@ You do **not** need Node locally — GitHub Actions builds and tests everything.
 
 ### Dependencies & the self-healing lockfile
 
-Dependencies are minimal: the app ships **zero runtime npm dependencies** (vanilla
-JS + Highcharts via CDN). Dev tooling: **Vite** (build) and **Vitest** (tests).
+Dependencies are minimal: the app's only runtime npm dependency is **Highcharts**
+(bundled by Vite, so Dependabot tracks it); the rest is vanilla JS. Dev tooling: **Vite** (build) and **Vitest** (tests).
 
 - The CI install step runs `npm install --legacy-peer-deps` (which also works
   around a current npm/arborist peer-resolution crash on Vite's optional peers)
@@ -459,7 +461,8 @@ JS + Highcharts via CDN). Dev tooling: **Vite** (build) and **Vitest** (tests).
 
 ### Pinned versions
 
-- Highcharts **13.0.2** (CDN, in `index.html`)
+- Highcharts **13.0.2** (`package.json` dependency, bundled by Vite; Dependabot
+  updates it with the other npm packages, majors left for manual review)
 - Vite **8.x**, Vitest **5.x** (`package.json` devDependencies; exact versions
   move weekly via Dependabot)
 - Node **≥ 22.12.0** (required by Vitest 5; CI runs Node 22)
@@ -490,7 +493,9 @@ npm run build      # concat + production build into dist/
 
 On **Backup**, leaving the password blank (or cancelling the prompt) produces a
 normal unencrypted JSON backup. Entering a password produces an AES-GCM-encrypted
-envelope; **restore** auto-detects it and asks for the password. There is no
+envelope (key derived with PBKDF2-SHA256 at **600,000 iterations**, OWASP's
+current minimum; backups made with the earlier 250,000 still restore, since the
+count is stored in the file); **restore** auto-detects it and asks for the password. There is no
 password recovery — if you forget it, that backup cannot be restored. Encrypted
 v2 backups are not readable by v1.
 
@@ -534,7 +539,10 @@ your own in. See `public/logos/README.md` for the full details.
   logo from `s3-symbol-logo.tradingview.com/<logoid>.svg` into
   `public/logos/CSEMA/<KEY>.svg`. It **overwrites only when the SVG changed** (so
   a brand refresh or a wrong logo self-corrects, with no commit churn) and
-  **never deletes** a logo it couldn't refresh. This is the same server-side/CI
+  **never deletes** a logo it couldn't refresh. An SVG containing anything but
+  static artwork (scripts, event handlers, links, external references, embedded
+  HTML) is **rejected**, because files under `logos/` are served from the app's
+  own origin. This is the same server-side/CI
   posture as the price fetcher — the **browser** never calls TradingView.
 - **Manual override / funds.** Drop an **SVG (preferred) or PNG** into
   `public/logos/`. For each ticker the badge tries, in order, the exchange
@@ -586,7 +594,7 @@ All data is stored in the browser's `localStorage`. Unencrypted backups are plai
 JSON — use encrypted backups if the file may leave your device.
 
 **Nothing you enter is sent anywhere.** The app's only network calls are
-outbound _reads_: Highcharts from its CDN, and two **same-origin, public** files
+outbound _reads_: two **same-origin, public** files
 the site itself publishes (`prices.json`, `price-history.json`). It makes no
 outbound request that carries your data. Those price files are produced by a
 scheduled GitHub Action running server-side (`scripts/fetch-prices.mjs`) — the

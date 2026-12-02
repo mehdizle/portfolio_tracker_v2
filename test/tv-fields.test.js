@@ -23,6 +23,7 @@ import {
   scanLooksTruncated,
   dividendsShrank,
 } from "../scripts/fetch-prices.mjs";
+import { unsafeSvgReason } from "../scripts/fetch-logos.mjs";
 
 // Build a scanner payload row from {tvField: value}; missing fields -> null.
 const row = (sym, fields) => ({
@@ -428,5 +429,29 @@ describe("fetch-prices: pipeline guards", () => {
     expect(dividendsShrank(20, 120)).toBe(true);
     expect(dividendsShrank(110, 120)).toBe(false);
     expect(dividendsShrank(1, 5)).toBe(false); // too small to judge
+  });
+});
+describe("fetch-logos: only static SVG artwork is accepted", () => {
+  it("accepts plain shapes, gradients and internal url(#id) references", () => {
+    const ok =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">' +
+      '<defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs>' +
+      '<path fill="url(#g)" d="M0 0h18v18H0z"/>' +
+      '<path style="fill:url(\'#g\')" d="M0 0h1v1H0z"/></svg>';
+    expect(unsafeSvgReason(ok)).toBeNull();
+  });
+  it("rejects scripts, handlers, links, external refs and embedded HTML", () => {
+    for (const bad of [
+      "<svg><script>alert(1)</script></svg>",
+      '<svg onload="alert(1)"></svg>',
+      '<svg><a href="https://x"><path/></a></svg>',
+      '<svg><image xlink:href="https://x/y.png"/></svg>',
+      "<svg><foreignObject><div>x</div></foreignObject></svg>",
+      '<svg><path fill="url(https://x/p.svg#a)"/></svg>',
+      '<svg><path style="fill:url(javascript:alert(1))"/></svg>',
+      '<!DOCTYPE svg [<!ENTITY x "y">]><svg></svg>',
+      "<svg><use href='#a'/></svg>",
+    ])
+      expect(unsafeSvgReason(bad)).not.toBeNull();
   });
 });

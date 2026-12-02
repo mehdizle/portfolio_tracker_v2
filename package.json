@@ -20,6 +20,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
+  "dependencies": {
+    "highcharts": "13.0.2"
+  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.16.0",

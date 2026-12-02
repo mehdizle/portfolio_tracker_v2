@@ -2,7 +2,8 @@
 // backup-crypto.js - optional password encryption for backups.
 //
 // Uses the Web Crypto API (built into the browser, no dependency):
-//   - PBKDF2 (SHA-256, 250k iterations) derives an AES key from a passphrase;
+//   - PBKDF2 (SHA-256, 600k iterations, OWASP's current minimum for
+//     PBKDF2-HMAC-SHA256) derives an AES key from a passphrase;
 //   - AES-GCM encrypts the backup JSON with a random IV;
 //   - output is a self-describing envelope so restore can detect + decrypt.
 //
@@ -11,7 +12,12 @@
 // ============================================================
 
 const ENVELOPE_TYPE = "casa_encrypted_backup";
-const KDF_ITERATIONS = 250000;
+const KDF_ITERATIONS = 600000;
+// Older backups were written with 250k iterations; the count travels in the
+// envelope, so decryption uses it. Bounded so a crafted file can't pick a
+// trivially weak count or one large enough to freeze the browser.
+const KDF_MIN_ITERATIONS = 100000;
+const KDF_MAX_ITERATIONS = 10000000;
 
 function _enc() {
   return new TextEncoder();
@@ -32,7 +38,7 @@ function _unb64(str) {
   return out;
 }
 
-async function _deriveKey(passphrase, salt) {
+async function _deriveKey(passphrase, salt, iterations = KDF_ITERATIONS) {
   const baseKey = await crypto.subtle.importKey(
     "raw",
     _enc().encode(passphrase),
@@ -41,7 +47,7 @@ async function _deriveKey(passphrase, salt) {
     ["deriveKey"],
   );
   return crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt, iterations: KDF_ITERATIONS, hash: "SHA-256" },
+    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
     baseKey,
     { name: "AES-GCM", length: 256 },
     false,
@@ -86,9 +92,18 @@ export async function encryptBackup(plainObj, passphrase) {
  */
 export async function decryptBackup(envelope, passphrase) {
   if (!isEncryptedBackup(envelope)) throw new Error("Not an encrypted backup.");
+  // Envelopes without a count predate it and used the original 250k.
+  const iterations =
+    envelope.iterations == null ? 250000 : Number(envelope.iterations);
+  if (
+    !Number.isInteger(iterations) ||
+    iterations < KDF_MIN_ITERATIONS ||
+    iterations > KDF_MAX_ITERATIONS
+  )
+    throw new Error("Unsupported backup encryption settings.");
   const salt = _unb64(envelope.salt);
   const iv = _unb64(envelope.iv);
-  const key = await _deriveKey(passphrase, salt);
+  const key = await _deriveKey(passphrase, salt, iterations);
   let ptBuf;
   try {
     ptBuf = await crypto.subtle.decrypt(
