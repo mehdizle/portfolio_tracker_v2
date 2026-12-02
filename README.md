@@ -257,7 +257,7 @@ test/                      Vitest suite (see "Tests" below)
   workflows/ci.yml                    PR verification: test + build (no deploy)
   workflows/lint.yml                  PR: ESLint (all rules error-level, fail on any) + Prettier check (report-only)
   workflows/dependabot-auto-merge.yml auto-merges green patch/minor + GitHub-Actions-major Dependabot PRs
-  workflows/fetch-prices.yml          weekday cron (+ Saturday backfill run): fetch prices + dividend calendar -> commit public JSON -> trigger deploy
+  workflows/fetch-prices.yml          weekday cron (+ 2 Saturday backfill runs): fetch prices + dividend calendar -> commit public JSON -> trigger deploy
   workflows/fetch-logos.yml           weekly cron: fetch ticker logos -> commit SVGs -> trigger deploy
   dependabot.yml                      grouped weekly dependency PRs (npm + GitHub Actions)
 eslint.config.js             ESLint flat config (scope-aware: core strict, UI shared-scope)
@@ -293,8 +293,8 @@ the app open or paste anything.
    on a cron with several slots after the CSE close (15:47, 18:17, 20:17 and
    23:17 UTC Mon–Fri, plus 02:17 UTC the next morning), because GitHub often
    starts scheduled runs hours late; the extra slots are no-ops once the day's
-   close is recorded. A weekly **Saturday midday** run (11:17 UTC) is a safety
-   net (see "backfill" below). It also runs on demand from the
+   close is recorded. Two weekly **Saturday** runs (15:47 and 20:17 UTC, the
+   second a backup) are a safety net (see "backfill" below). It also runs on demand from the
    Actions tab. It runs `scripts/fetch-prices.mjs`, which POSTs to TradingView's
    public scanner — the same request the `tradingview-screener` library makes,
    no auth, no scraping, and no browser CORS wall because it runs in CI.
@@ -354,7 +354,7 @@ next session doesn't record intraday prices as a close. Every run also
 days against TradingView's **chart history** (`scripts/tv-chart-history.mjs`, an
 undocumented websocket feed, best-effort) and fills any day with no row or a
 missing MASI/MSI20 level (rows marked `backfilled: true`), never overwriting a
-recorded close. So the weekly Saturday run rebuilds any part of the week that
+recorded close. So the weekly Saturday runs rebuild any part of the week that
 delayed jobs missed. If the chart feed is unavailable, the scanner's two
 previous daily bars still cover the last three trading days. GitHub pauses scheduled workflows after
 ~60 days of no repo activity, so a very long absence can stop collection until
