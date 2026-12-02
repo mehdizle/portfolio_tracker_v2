@@ -230,6 +230,7 @@ document.getElementById("restoreAll").onchange = (e) => {
           "could not write the backup (" +
             (writeErr && writeErr.message) +
             "); your previous data was kept.",
+          { cause: writeErr },
         );
       }
       toast("Backup restored (value history merged). Reloading.", "ok");
