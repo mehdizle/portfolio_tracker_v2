@@ -86,18 +86,18 @@ document.getElementById("importCsv").onchange = (e) => {
       let clean = out.filter(
         (t) => t.date && t.ticker && t.qty && (t.price || t.total),
       );
-      let _rounded = 0,
-        _dropped = 0;
+      // Fractional stock quantities are KEPT, as in the add form (a partial
+      // lot from another portfolio is legitimate); they're only counted for a
+      // heads-up. Rows whose date isn't a real YYYY-MM-DD date are dropped.
+      let _fractional = 0,
+        _badDate = 0;
       clean = clean.filter((t) => {
-        if (!t.opcvm && Math.abs(t.qty - Math.round(t.qty)) > 1e-9) {
-          const wq = Math.floor(t.qty);
-          if (wq < 1) {
-            _dropped++;
-            return false;
-          }
-          t.qty = wq;
-          _rounded++;
+        if (!validTxnDate(t.date)) {
+          _badDate++;
+          return false;
         }
+        if (!t.opcvm && Math.abs(t.qty - Math.round(t.qty)) > 1e-9)
+          _fractional++;
         return true;
       });
       const mode =
@@ -119,11 +119,11 @@ document.getElementById("importCsv").onchange = (e) => {
       saveTxns(TXNS);
       document.getElementById("csvResult").innerHTML =
         `\u2705 ${mode === "append" ? "Appended" : "Imported"} <b>${clean.length}</b> transaction(s). Ledger now has ${TXNS.length}.` +
-        (_rounded
-          ? ` <span class="mini" style="color:var(--warn)">\u00B7 ${_rounded} stock row(s) rounded to whole shares</span>`
+        (_fractional
+          ? ` <span class="mini" style="color:var(--warn)">\u00B7 ${_fractional} stock row(s) with a fractional quantity (kept)</span>`
           : "") +
-        (_dropped
-          ? ` <span class="mini" style="color:var(--neg)">\u00B7 ${_dropped} dropped (fractional <1 share)</span>`
+        (_badDate
+          ? ` <span class="mini" style="color:var(--neg)">\u00B7 ${_badDate} dropped (invalid date)</span>`
           : "");
       render();
     } catch (err) {

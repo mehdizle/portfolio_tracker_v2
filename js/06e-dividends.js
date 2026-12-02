@@ -296,7 +296,11 @@ function renderDivDashboard(pos) {
   const base = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
   for (let i = 0; i < _chartRange; i++) {
     const dt = new Date(base.getFullYear(), base.getMonth() + i, 1);
-    months.push(dt.toISOString().slice(0, 7));
+    // Local year/month, not toISOString(): at UTC+1 local midnight on the 1st
+    // is the previous day in UTC, which shifted every month back by one.
+    months.push(
+      dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0"),
+    );
   }
   const data = months.map((m) => +(byMonth[m] || 0).toFixed(2));
   const labels = months.map((m) => {

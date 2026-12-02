@@ -233,7 +233,7 @@ function fairValueTipHTML(m, ticker) {
   const parts = fairValueParts(m);
   let h = _tipHead("Fair value \u00B7 " + escapeHtml(ticker || ""));
   if (!parts.length) {
-    h += '<div class="mini">Not enough data \u2014 using last price.</div>';
+    h += '<div class="mini">Not enough data to estimate a fair value.</div>';
     return h;
   }
   h +=

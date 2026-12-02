@@ -268,7 +268,16 @@ function fixDate(raw) {
     return yyyy + "-" + mm + "-" + dd;
   }
   const dt = new Date(s);
-  if (!isNaN(dt)) return dt.toISOString().slice(0, 10);
+  // Local parts, not toISOString(): a date-only string like "Dec 5, 2026"
+  // parses as local midnight, which is the previous day in UTC at UTC+1.
+  if (!isNaN(dt))
+    return (
+      dt.getFullYear() +
+      "-" +
+      String(dt.getMonth() + 1).padStart(2, "0") +
+      "-" +
+      String(dt.getDate()).padStart(2, "0")
+    );
   return null;
 }
 function issuerNorm(s) {

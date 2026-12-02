@@ -593,7 +593,9 @@ function fairValue(m) {
   // 4) 52-week midpoint (technical, price-anchored reference)
   if (num(m.low) && num(m.high))
     anchors.push({ v: (m.low + m.high) / 2, k: "mid52", w: aw.mid52 });
-  if (!anchors.length) return m.price;
+  // No fundamental or 52-week anchor: the fair value is unknown. Returning the
+  // price would read as "fairly valued" and drive buy/sell targets.
+  if (!anchors.length) return null;
   // trim outliers vs median (keep 0.5x..2.0x of median anchor)
   const vals = anchors
     .map((a) => a.v)
