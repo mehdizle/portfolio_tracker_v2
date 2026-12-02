@@ -256,7 +256,7 @@ test/                      Vitest suite (see "Tests" below)
   workflows/ci.yml                    PR verification: test + build (no deploy)
   workflows/lint.yml                  PR: ESLint (all rules error-level, fail on any) + Prettier check (report-only)
   workflows/dependabot-auto-merge.yml auto-merges green patch/minor + GitHub-Actions-major Dependabot PRs
-  workflows/fetch-prices.yml          weekday cron: fetch prices + dividend calendar -> commit public JSON -> trigger deploy
+  workflows/fetch-prices.yml          weekday cron (+ Saturday backfill run): fetch prices + dividend calendar -> commit public JSON -> trigger deploy
   workflows/fetch-logos.yml           weekly cron: fetch ticker logos -> commit SVGs -> trigger deploy
   dependabot.yml                      grouped weekly dependency PRs (npm + GitHub Actions)
 eslint.config.js             ESLint flat config (scope-aware: core strict, UI shared-scope)
@@ -292,7 +292,8 @@ the app open or paste anything.
    on a cron with several slots after the CSE close (15:47, 18:17, 20:17 and
    23:17 UTC Mon–Fri, plus 02:17 UTC the next morning), because GitHub often
    starts scheduled runs hours late; the extra slots are no-ops once the day's
-   close is recorded. It also runs on demand from the
+   close is recorded. A weekly **Saturday midday** run (11:17 UTC) is a safety
+   net (see "backfill" below). It also runs on demand from the
    Actions tab. It runs `scripts/fetch-prices.mjs`, which POSTs to TradingView's
    public scanner — the same request the `tradingview-screener` library makes,
    no auth, no scraping, and no browser CORS wall because it runs in CI.
@@ -347,7 +348,12 @@ back-fill of dates before that). The benchmark line (MASI / MASI-20) needs **two
 or more** dated rows before it can draw. Each row is dated by the **trading day**
 the prices belong to (TradingView's daily-bar time), not by when the job ran,
 so a late run can't mis-date or drop a close, and a run that lands during the
-next session doesn't record intraday prices as a close. GitHub pauses scheduled workflows after
+next session doesn't record intraday prices as a close. Every run also
+**backfills** missed days: TradingView keeps the two previous daily bars, so a
+run fills any of the last three trading days that has no row (rows marked
+`backfilled: true`), without ever overwriting a recorded close. A day is lost
+only if no run happens for three trading days in a row; the Saturday run
+recovers Wednesday to Friday. GitHub pauses scheduled workflows after
 ~60 days of no repo activity, so a very long absence can stop collection until
 the next push or manual run.
 
@@ -385,7 +391,8 @@ tv-fields.test.js            TradingView metric meaning/units on both paths: 52-
                              %->decimal scaling, paste K/M/B suffixes, TTM->FY FCF fallback,
                              FCF red flag skipped for banks/insurers/REITs, dividend-calendar
                              issuer matching that ignores legal suffixes (SA, S.A., SCA...),
-                             history rows dated by the trading day (late runs, weekends, in-session)
+                             history rows dated by the trading day (late runs, weekends, in-session),
+                             backfill of missed days from the previous daily bars
 onboarding.test.js           new-ticker (IPO) onboarding: record creation, trade-price stand-in
                              replaced by any real price, fill-only refresh, clearable stale
                              net-debt, data-completeness issue codes

@@ -6,8 +6,9 @@ name: Fetch latest prices (TradingView)
 # the fallback. Committing prices.json to main triggers deploy.yml, which
 # republishes the site with the fresh file served under /logos-style public/.
 #
-# Runs on a weekday-evening schedule (after CSE close, Africa/Casablanca) and
-# can be run on demand from the Actions tab (workflow_dispatch).
+# Runs on a weekday-evening schedule (after CSE close, Africa/Casablanca), a
+# weekly Saturday-midday safety-net run that backfills missed days, and on
+# demand from the Actions tab (workflow_dispatch).
 
 on:
   schedule:
@@ -34,6 +35,13 @@ on:
     - cron: "17 20 * * 1-5" # 20:17 UTC
     - cron: "17 23 * * 1-5" # 23:17 UTC
     - cron: "17 2 * * 2-6" # 02:17 UTC next morning (Tue-Sat: covers Mon-Fri closes)
+    # WEEKLY SAFETY NET - Saturday midday (11:17 UTC). Besides re-checking
+    # Friday's close, every run backfills any missing day among the last
+    # three trading days from TradingView's previous daily bars (close[1],
+    # close[2]), so this run recovers a Wed/Thu/Fri lost to delayed jobs.
+    # Mon/Tue are beyond what the scanner keeps by Saturday; the weekday runs
+    # backfill those (each looks back two trading days).
+    - cron: "17 11 * * 6"
   workflow_dispatch: {}
 
 permissions:
