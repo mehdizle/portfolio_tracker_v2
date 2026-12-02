@@ -674,10 +674,25 @@ function eRenderBills() {
     };
   });
   body.querySelectorAll("[data-del]").forEach((el) => {
-    el.onclick = () => {
-      const i = +el.dataset.del;
+    el.onclick = async () => {
+      const bill = E_STATE.bills[+el.dataset.del];
+      if (!bill) return;
+      const ok = await appConfirm(
+        'Remove the bill "' + (bill.name || "(unnamed)") + '"?',
+        { danger: true, okText: "Delete" },
+      );
+      if (!ok) return;
+      // The list can change while the dialog is open; delete by identity.
+      const i = E_STATE.bills.indexOf(bill);
+      if (i < 0) return;
       E_STATE.bills.splice(i, 1);
-      E_COMP_OPEN.delete(i);
+      // E_COMP_OPEN holds bill indices: drop this one and shift the later ones
+      // down so an open breakdown editor stays on the same bill.
+      const open = [...E_COMP_OPEN];
+      E_COMP_OPEN.clear();
+      open.forEach((j) => {
+        if (j !== i) E_COMP_OPEN.add(j > i ? j - 1 : j);
+      });
       eRefresh();
     };
   });
@@ -734,10 +749,25 @@ function eRenderBills() {
     };
   });
   body.querySelectorAll("[data-cdel]").forEach((el) => {
-    el.onclick = () => {
+    el.onclick = async () => {
       const [i, j] = el.dataset.cdel.split(":").map(Number);
-      E_STATE.bills[i].components.splice(j, 1);
-      E_STATE.bills[i].amt = eBillAmt(E_STATE.bills[i]);
+      const bill = E_STATE.bills[i];
+      const cp = bill && bill.components && bill.components[j];
+      if (!cp) return;
+      const ok = await appConfirm(
+        'Remove "' +
+          (cp.name || "(unnamed)") +
+          '" from the ' +
+          (bill.name || "bill") +
+          " breakdown?",
+        { danger: true, okText: "Delete" },
+      );
+      if (!ok) return;
+      // Delete by identity: the list can change while the dialog is open.
+      const k = bill.components.indexOf(cp);
+      if (k < 0 || !E_STATE.bills.includes(bill)) return;
+      bill.components.splice(k, 1);
+      bill.amt = eBillAmt(bill);
       eRefresh();
     };
   });
@@ -1093,8 +1123,18 @@ function eRenderCarPlan() {
     };
   });
   body.querySelectorAll("[data-cdel]").forEach((el) => {
-    el.onclick = () => {
-      E_STATE.carPlan.splice(+el.dataset.cdel, 1);
+    el.onclick = async () => {
+      const c = E_STATE.carPlan[+el.dataset.cdel];
+      if (!c) return;
+      const ok = await appConfirm(
+        'Remove the recurring car cost "' + (c.name || "(unnamed)") + '"?',
+        { danger: true, okText: "Delete" },
+      );
+      if (!ok) return;
+      // Delete by identity: the list can change while the dialog is open.
+      const i = E_STATE.carPlan.indexOf(c);
+      if (i < 0) return;
+      E_STATE.carPlan.splice(i, 1);
       eSave();
       // Recompute so the removed cost stops affecting future months.
       eApplyCarPlan();
@@ -1441,8 +1481,20 @@ function eRenderOtherPlan() {
     };
   });
   body.querySelectorAll("[data-odel]").forEach((el) => {
-    el.onclick = () => {
-      E_STATE.otherPlan.splice(+el.dataset.odel, 1);
+    el.onclick = async () => {
+      const c = E_STATE.otherPlan[+el.dataset.odel];
+      if (!c) return;
+      const ok = await appConfirm(
+        'Remove the recurring other cost "' +
+          (c.name || "(unnamed)") +
+          '"?',
+        { danger: true, okText: "Delete" },
+      );
+      if (!ok) return;
+      // Delete by identity: the list can change while the dialog is open.
+      const i = E_STATE.otherPlan.indexOf(c);
+      if (i < 0) return;
+      E_STATE.otherPlan.splice(i, 1);
       eSave();
       eApplyOtherPlan();
     };
@@ -2060,8 +2112,18 @@ function eRenderLog() {
     };
   });
   wrap.querySelectorAll("[data-ldel]").forEach((el) => {
-    el.onclick = () => {
-      E_STATE.log.splice(+el.dataset.ldel, 1);
+    el.onclick = async () => {
+      const r = E_STATE.log[+el.dataset.ldel];
+      if (!r) return;
+      const ok = await appConfirm(
+        `Remove ${r.month || "this month"} from the savings log? Its amounts and notes in every pot will be deleted.`,
+        { danger: true, okText: "Delete" },
+      );
+      if (!ok) return;
+      // Delete by identity: the list can change while the dialog is open.
+      const i = E_STATE.log.indexOf(r);
+      if (i < 0) return;
+      E_STATE.log.splice(i, 1);
       eSave();
       eRenderLog();
       eRenderBuckets();

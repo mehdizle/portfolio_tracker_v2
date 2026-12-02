@@ -706,6 +706,16 @@ function pendingSellPnl(o) {
   return { pnl: proceeds - cost, qty: qty, capped: o.qty > p.held };
 }
 
+// Average cost/share of the position a pending SELL would sell from: same
+// ticker AND account, matching runFIFO's `ticker||PEA` / `ticker||REG` key.
+// computeRow taxes a SELL against qty x this average (see src/core/fifo.js),
+// so leaving it out taxes the whole gross. 0 when not held or not a SELL.
+function pendingAvgCost(o) {
+  if (!o || o.action !== "SELL") return 0;
+  const p = runFIFO().pos[o.ticker + "||" + (o.pea ? "PEA" : "REG")];
+  return p && p.held > 1e-9 ? p.avg : 0;
+}
+
 // --- Pending order sanity flag: compare the ORDER price to the ideal target ---
 // BUY  : order price materially ABOVE target buy  -> paying above ideal entry (\u26A0).
 // SELL : order price materially BELOW target sell -> selling below ideal exit (\u26A0).
@@ -1284,18 +1294,21 @@ function renderPending() {
                 ? "<td>" + money(o.total) + "</td>"
                 : '<td style="color:var(--muted)">\u2014</td>';
             }
-            const rr = computeRow({
-              action: o.action,
-              ticker: o.ticker,
-              qty: o.qty,
-              price: o.price,
-              date: o.date,
-              pea: o.pea,
-              opcvm: o.opcvm,
-              total: o.total,
-              broker: o.broker,
-              ipo: o.ipo,
-            });
+            const rr = computeRow(
+              {
+                action: o.action,
+                ticker: o.ticker,
+                qty: o.qty,
+                price: o.price,
+                date: o.date,
+                pea: o.pea,
+                opcvm: o.opcvm,
+                total: o.total,
+                broker: o.broker,
+                ipo: o.ipo,
+              },
+              pendingAvgCost(o),
+            );
             const gross = o.price * o.qty;
             const expTot =
               o.action === "BUY"
@@ -1422,18 +1435,21 @@ function renderPending() {
       }
     }
     if (o.price != null && o.qty != null) {
-      const rr = computeRow({
-        action: o.action,
-        ticker: o.ticker,
-        qty: o.qty,
-        price: o.price,
-        date: o.date,
-        pea: o.pea,
-        opcvm: o.opcvm,
-        total: o.total,
-        broker: o.broker,
-        ipo: o.ipo,
-      });
+      const rr = computeRow(
+        {
+          action: o.action,
+          ticker: o.ticker,
+          qty: o.qty,
+          price: o.price,
+          date: o.date,
+          pea: o.pea,
+          opcvm: o.opcvm,
+          total: o.total,
+          broker: o.broker,
+          ipo: o.ipo,
+        },
+        pendingAvgCost(o),
+      );
       const gross = o.price * o.qty;
       if (o.action === "BUY") {
         totBuy += gross + rr.fees;
