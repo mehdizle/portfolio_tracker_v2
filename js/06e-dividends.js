@@ -114,6 +114,48 @@ function divNetFor(d, shares) {
   // Net dividend = gross \u2212 fees \u2212 tax (PEA portion exempt). Single source: divCalc().
   return divCalc(d, shares).net;
 }
+// Forecast fill-in events from multi-year history (core module): current-year
+// gaps (a ticker that paid in past years but hasn't announced yet this year)
+// plus next-year projections. Real announced events and recorded DIV
+// transactions always take precedence (projectedCalendar skips those slots).
+function divForecastEvents() {
+  const recorded = TXNS.filter((t) => t.action === "DIV" && t.date).map(
+    (t) => {
+      const dt = new Date(t.date);
+      return {
+        ticker: t.ticker,
+        year: dt.getFullYear(),
+        month: dt.getMonth() + 1,
+      };
+    },
+  );
+  const yr = TODAY.getFullYear();
+  return __core.dividendForecast.projectedCalendar(DIVCAL, yr, {
+    windowYears: 3,
+    currentMonth: TODAY.getMonth() + 1,
+    recorded,
+  });
+}
+// SINGLE SOURCE for "expected dividend income" (Dividends-tab "Income \u00B7
+// next 90d" KPI, Dashboard "Upcoming Dividends" KPI and Income-outlook card):
+// announced calendar events PLUS all forecast fill-ins, on shares eligible at
+// the ex-date, whose pay date is upcoming OR passed within the last 30 days
+// but not yet recorded. Returns [{ d, sh, du, net }]; callers filter by `du`
+// (days until pay date). Pass `fcAll` to reuse already-built forecast events.
+function divExpectedEvents(fcAll) {
+  const fc = Array.isArray(fcAll) ? fcAll : divForecastEvents();
+  const out = [];
+  for (const d of DIVCAL.concat(fc)) {
+    if (!d.pay_date) continue;
+    const du = daysUntil(d.pay_date);
+    if (du < -30) continue;
+    const sh = eligibleSharesAtEx(d);
+    if (sh <= 0) continue;
+    if (du < 0 && divRecorded(d)) continue;
+    out.push({ d, sh, du, net: divNetFor(d, sh) });
+  }
+  return out;
+}
 function renderDivDashboard(pos) {
   const _divProject = !!(document.getElementById("divProjectNext") || {})
     .checked;
@@ -128,51 +170,40 @@ function renderDivDashboard(pos) {
   // is on. Real announced events always take precedence (projectedCalendar skips
   // any ticker/year already present).
   const _refYr = TODAY.getFullYear();
-  const _recordedDiv = TXNS.filter((t) => t.action === "DIV" && t.date).map(
-    (t) => {
-      const dt = new Date(t.date);
-      return {
-        ticker: t.ticker,
-        year: dt.getFullYear(),
-        month: dt.getMonth() + 1,
-      };
-    },
-  );
-  const _fcAll = __core.dividendForecast.projectedCalendar(DIVCAL, _refYr, {
-    windowYears: 3,
-    currentMonth: TODAY.getMonth() + 1,
-    recorded: _recordedDiv,
-  });
+  const _fcAll = divForecastEvents();
   const _fcEvents = _divProject
     ? _fcAll
     : _fcAll.filter((d) => d._forecastYear === _refYr);
   const _projCal = DIVCAL.concat(_fcEvents);
-  // Expected income: dividends you're eligible for (held before ex-date) that are upcoming
-  // OR just passed (within 30 days) but not yet recorded. Uses ex-date eligibility.
+  // Expected income \u00B7 next 90 days: the shared divExpectedEvents() set
+  // (all forecast fill-ins, independent of the "Project next year" toggle) so
+  // this KPI equals the Dashboard "Upcoming Dividends" card.
+  let inc90 = 0;
+  const det90 = [];
+  for (const x of divExpectedEvents(_fcAll)) {
+    if (x.du > 90) continue;
+    inc90 += x.net;
+    det90.push({
+      ticker: x.d.ticker,
+      date: x.d.pay_date,
+      amount: x.net,
+      sh: x.sh,
+      est: !!x.d._forecast,
+    });
+  }
+  // Monthly chart: dividends you're eligible for (held before ex-date) that are
+  // upcoming OR just passed (within 30 days) but not yet recorded. Next-year
+  // forecasts appear only when "Project next year" is on.
   const upcoming = _projCal.filter((d) => {
     if (!d.pay_date || eligibleSharesAtEx(d) <= 0) return false;
     const du = daysUntil(d.pay_date);
     return du >= 0 || (du >= -30 && !divRecorded(d));
   });
-  let inc90 = 0;
   const byMonth = {},
-    byMonthTk = {},
-    det90 = [];
+    byMonthTk = {};
   for (const d of upcoming) {
     const sh = eligibleSharesAtEx(d);
     const net = divNetFor(d, sh);
-    const du = daysUntil(d.pay_date);
-    const item = {
-      ticker: d.ticker,
-      date: d.pay_date,
-      amount: net,
-      sh: sh,
-      est: !!d._forecast,
-    };
-    if (du <= 90) {
-      inc90 += net;
-      det90.push(item);
-    }
     const mk = d.pay_date.slice(0, 7);
     byMonth[mk] = (byMonth[mk] || 0) + net;
     (byMonthTk[mk] = byMonthTk[mk] || {})[d.ticker] =
@@ -243,7 +274,11 @@ function renderDivDashboard(pos) {
       "pos",
       detTip(
         "Expected income \u00B7 next 90 days",
-        ["Net, on shares eligible at ex-date."],
+        [
+          "Net, on shares eligible at ex-date.",
+          "Announced dividends + forecast fill-ins, plus payments",
+          "from the last 30 days not yet recorded.",
+        ],
         det90,
       ),
     ) +
