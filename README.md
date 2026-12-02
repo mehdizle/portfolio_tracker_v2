@@ -405,7 +405,9 @@ ui-smoke.test.js             loads the real concatenated UI bundle in jsdom: boo
                              seeded + corrupt localStorage (first automated UI-layer coverage),
                              drives the Data-tab category dropdown editor end to end, and
                              checks the dashboard Cash Available adds an "initial" balance
-                             and skips trades dated before it
+                             and skips trades dated before it; Enter on a focused Cancel
+                             cancels, move-to-Pending keeps IPO/order-id, bulk Validate
+                             opens one fill dialog at a time
 ```
 
 ---

@@ -316,7 +316,12 @@ function renderTickerList() {
     .join("");
 }
 window.delTxn = async function (i) {
+  const target = TXNS[i];
+  if (!target) return;
   if (!(await appConfirm("Delete this transaction?"))) return;
+  // The list can change while the dialog is open; delete by identity.
+  i = TXNS.indexOf(target);
+  if (i < 0) return;
   TXNS.splice(i, 1);
   saveTxns(TXNS);
   render();
@@ -1089,7 +1094,28 @@ document.getElementById("addTxn").onclick = () => {
   }
   _pendingDivMeta = null;
   if (EDIT_IX != null) {
-    TXNS[EDIT_IX] = t;
+    const _orig = EDIT_IX;
+    const _ix = TXNS.indexOf(_orig);
+    // Keep the split-order id when the order itself is unchanged (the form has
+    // no field for it), so the courtage minimum still applies once per order.
+    if (
+      _orig._ord != null &&
+      _orig.ticker === t.ticker &&
+      _orig.action === t.action &&
+      txnBroker(_orig) === txnBroker(t) &&
+      !!_orig.pea === !!t.pea
+    )
+      t._ord = _orig._ord;
+    if (_ix >= 0) TXNS[_ix] = t;
+    else {
+      // The original row was deleted while the form was open: keep the user's
+      // input as a new row instead of overwriting an unrelated one.
+      TXNS.push(t);
+      toast(
+        "The edited transaction no longer existed; saved as a new one.",
+        "warn",
+      );
+    }
     EDIT_IX = null;
     document.getElementById("addTxn").textContent = "Add";
     document.getElementById("cancelEdit").style.display = "none";

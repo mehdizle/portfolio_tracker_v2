@@ -56,6 +56,8 @@ document.getElementById("addYear").onclick = () => {
 };
 
 // ---------- transaction edit / update ----------
+// The transaction object being edited (not its index: rows can be deleted or
+// filtered while the form is open, which would shift an index).
 let EDIT_IX = null;
 // Holds ex-date / eligible-shares basis for a dividend being added or edited,
 // since the transaction form has no visible field for them. addTxn merges it.
@@ -63,7 +65,7 @@ let _pendingDivMeta = null;
 window.editTxn = function (i) {
   const t = TXNS[i];
   if (!t) return;
-  EDIT_IX = i;
+  EDIT_IX = t;
   // Preserve DIV ex-date / eligibility basis across an edit (no visible field).
   _pendingDivMeta =
     t.action === "DIV" && (t.exDate != null || t.eligBasis != null)

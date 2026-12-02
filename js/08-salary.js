@@ -1339,7 +1339,10 @@ function deleteCashRow(idx) {
 }
 
 // Wire the Add/Edit button
+// Sorted index of the movement being edited, plus a JSON snapshot of it so a
+// delete while the form is open can't make Save overwrite a different row.
 let CASH_EDIT_IX = null;
+let CASH_EDIT_SNAP = null;
 (function () {
   const btn = document.getElementById("cashAdd");
   if (!btn) return;
@@ -1367,16 +1370,21 @@ let CASH_EDIT_IX = null;
     if (CASH_EDIT_IX !== null) {
       // Editing existing entry
       const sorted = arr.sort((a, b) => a.date.localeCompare(b.date));
-      sorted[CASH_EDIT_IX] = {
-        date,
-        type,
-        amount: amt,
-        note,
-        broker,
-        pea,
-      };
+      const row = { date, type, amount: amt, note, broker, pea };
+      let ix = CASH_EDIT_IX;
+      if (!sorted[ix] || JSON.stringify(sorted[ix]) !== CASH_EDIT_SNAP)
+        ix = sorted.findIndex((x) => JSON.stringify(x) === CASH_EDIT_SNAP);
+      if (ix >= 0) sorted[ix] = row;
+      else {
+        sorted.push(row);
+        toast(
+          "The edited movement no longer existed; saved as a new one.",
+          "warn",
+        );
+      }
       saveCash(sorted);
       CASH_EDIT_IX = null;
+      CASH_EDIT_SNAP = null;
       btn.textContent = "Add";
     } else {
       arr.push({ date, type, amount: amt, note, broker, pea });
@@ -1423,6 +1431,7 @@ function editCashRow(idx) {
   }
   document.getElementById("cashPea").checked = !!m.pea;
   CASH_EDIT_IX = idx;
+  CASH_EDIT_SNAP = JSON.stringify(m);
   document.getElementById("cashAdd").textContent = "Save";
   document
     .getElementById("cashAdd")
