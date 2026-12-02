@@ -437,7 +437,7 @@ describe("fetch-logos: only static SVG artwork is accepted", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">' +
       '<defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs>' +
       '<path fill="url(#g)" d="M0 0h18v18H0z"/>' +
-      '<path style="fill:url('#g')" d="M0 0h1v1H0z"/></svg>';
+      '<path style="fill:url(\'#g\')" d="M0 0h1v1H0z"/></svg>';
     expect(unsafeSvgReason(ok)).toBeNull();
   });
   it("rejects scripts, handlers, links, external refs and embedded HTML", () => {
