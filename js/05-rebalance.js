@@ -10,21 +10,55 @@
 // repeated here and in the Sector-Headroom widget (03b-signals-ui.js). Each
 // consumer still applies its own clamp range + unit (fraction vs percent).
 const RB_CAP_DEFAULTS = { cap: 20, opcvm: 35 };
-function estBuyCost(px, qty, brokerId) {
-  const bk = BROKERS[brokerId || "attijari"];
-  if (bk) {
-    if (bk.feeType === "pea") return px * qty + brokerStockFees(px * qty, bk);
-    return px * qty * (1 + brokerFeeRate(bk)) + brokerFixedFee(bk);
-  }
-  return px * qty * (1 + feeRate()) + fixedFee();
+// Account a NEW buy (a name not held yet) is estimated at and drafted to. Same
+// default as the Pending form (PEA ticked, broker select defaults to Attijari
+// in populateBrokerSelects) and the Signals "draft selected" action.
+const RB_DEFAULT_ACCOUNT = { pea: true, broker: "attijari" };
+// One estimated trade priced by the app's own fee/tax engine (computeRow), so
+// OPCVM fund fees, PEA fees and the capital-gains tax match what the ledger
+// books when the order executes. acct = { pea, broker }; avg = per-share cost
+// basis used for the sell tax (runFIFO's average cost, as in netIfSold).
+function _rbEstRow(action, tk, px, qty, acct, avg) {
+  const a = acct || RB_DEFAULT_ACCOUNT;
+  return computeRow(
+    {
+      date: new Date().toISOString().slice(0, 10),
+      action,
+      ticker: tk,
+      qty,
+      price: px,
+      pea: !!a.pea,
+      opcvm: isOpcvmTk(tk),
+      broker: a.broker || undefined,
+    },
+    avg || 0,
+  );
 }
-function estSellNet(px, qty, brokerId) {
-  const bk = BROKERS[brokerId || "attijari"];
-  if (bk) {
-    if (bk.feeType === "pea") return px * qty - brokerStockFees(px * qty, bk);
-    return px * qty * (1 - brokerFeeRate(bk)) - brokerFixedFee(bk);
+// Fee-inclusive cash out for buying `qty` of `tk` at `px` into `acct`.
+function estBuyCost(tk, px, qty, acct) {
+  return -_rbEstRow("BUY", tk, px, qty, acct, 0).net;
+}
+// Net cash in (after fees and capital-gains tax) for selling `qty` of `tk` at
+// `px`. `lots` = the position's per-account lots [{ qty, cost, pea, broker }].
+// The shares are split across accounts exactly as the planner reports them
+// (__core.portfolioModel.allocSellLots: PEA first, then highest-cost Regular)
+// and each slice is priced at its own account's broker and average cost.
+function estSellNet(tk, px, qty, lots) {
+  const PM =
+    typeof __core !== "undefined" && __core.portfolioModel
+      ? __core.portfolioModel
+      : null;
+  const L = Array.isArray(lots) ? lots : [];
+  const slices =
+    PM && L.length ? PM.allocSellLots(L, qty, px) : [{ account: "", qty }];
+  let net = 0;
+  for (const sl of slices) {
+    const lot =
+      L.find((l) => (l.pea ? "PEA" : "Regular") === sl.account) || L[0];
+    const acct = lot ? { pea: lot.pea, broker: lot.broker } : null;
+    net += _rbEstRow("SELL", tk, px, sl.qty, acct, lot ? lot.cost : 0).net;
   }
-  return px * qty * (1 - feeRate()) - fixedFee();
+  return net;
 }
 // ---- Moroccan market lot rule: stocks trade in WHOLE shares only; OPCVM funds allow fractions ----
 // Thin alias to the shared isOpcvm() (01-core) - kept because this file calls it
@@ -141,14 +175,13 @@ function computeRebalance() {
       const m = M[o.ticker];
       if (!m) return;
       const px = m.price != null && m.price > 0 ? m.price : o.price; // use live price for value; fall back to order price
-      // key: match runFIFO() key format \u2014 combine PEA/Regular under the ticker
-      // runFIFO pos keys are `ticker||PEA` / `ticker||Regular` ; we work at the merged ticker level
-      // Find any existing pos entry for this ticker, or seed one.
-      const existKey = Object.keys(_projPos).find(
-        (k) => _projPos[k].ticker === o.ticker,
-      );
-      if (existKey) {
-        const p = _projPos[existKey];
+      // Match runFIFO()'s account split: positions are keyed `ticker||PEA` /
+      // `ticker||REG` and FIFO runs per account, so a pending order only moves
+      // the holding in ITS account (a Regular SELL must not shrink the PEA
+      // lot). The broker is metadata on the account, not part of the key.
+      const acctKey = o.ticker + "||" + (o.pea ? "PEA" : "REG");
+      if (_projPos[acctKey]) {
+        const p = _projPos[acctKey];
         if (o.action === "BUY") {
           // Blend the average cost so the projected lot carries a realistic
           // post-pending basis. Leaving p.avg at the pre-pending average made
@@ -168,7 +201,7 @@ function computeRebalance() {
       } else if (o.action === "BUY") {
         // new position that doesn't exist yet
         const cat = m.cat || "Uncategorized";
-        _projPos["__pend__" + o.ticker] = {
+        _projPos[acctKey] = {
           ticker: o.ticker,
           held: o.qty,
           value: o.qty * px,
@@ -178,6 +211,8 @@ function computeRebalance() {
           name: m.name || o.ticker,
           account: o.pea ? "PEA" : "Regular",
           isPea: !!o.pea,
+          // Same resolution runFIFO uses once the order is booked.
+          broker: __core.fifo.txnBroker(o, BROKERS),
         };
       }
     });
@@ -273,7 +308,7 @@ function computeRebalance() {
   const pinnedCats = {};
   Object.keys(pinned).forEach((tk) => {
     const meta = M[tk];
-    if (meta && meta.cat) pinnedCats[tk] = meta.cat;
+    if (meta) pinnedCats[tk] = meta.cat || "Uncategorized";
   });
   const targets = PM
     ? PM.targetWeights(modelCands, caps, {
@@ -317,10 +352,12 @@ function computeRebalance() {
     b.held += p.held;
     b.value += p.value;
     b.costSum += (p.avg != null ? p.avg : p.price) * p.held;
-    // Carry the broker from the largest account-level lot so trade cost/net is
-    // estimated at the RIGHT fee schedule (not the default). runFIFO exposes it.
+    // Carry the account (PEA flag + broker) of the largest account-level lot:
+    // top-up buys of a held name are estimated at, and drafted to, that
+    // account. runFIFO exposes the broker per account.
     if (p.broker && (b._brokerQty == null || p.held > b._brokerQty)) {
       b.broker = p.broker;
+      b.pea = !!p.isPea;
       b._brokerQty = p.held;
     }
     if (p.held > 0)
@@ -328,6 +365,7 @@ function computeRebalance() {
         qty: p.held,
         cost: p.avg != null ? p.avg : p.price,
         pea: !!p.isPea,
+        broker: p.broker,
       });
   });
   const mcByTk = {};
@@ -348,6 +386,7 @@ function computeRebalance() {
       value: b.value,
       avg,
       broker: b.broker || null,
+      pea: !!b.pea,
       lots: b.lots,
       isFund: b.isFund,
       fv: mc ? mc._fv : fairValue(M[b.ticker] || {}),
@@ -367,16 +406,20 @@ function computeRebalance() {
   positions.forEach((p) => (posByTk2[p.ticker] = p));
 
   // ---- plan the trades ----
-  // Fee helpers price each trade at the HOLDING's broker when known (sells and
-  // top-ups of held names), else the default broker (new buys). planTrades
-  // passes (ticker, qty, price); we resolve the broker from the position map.
-  const _brokerOf = (tk) => {
+  // Fee helpers price each trade through computeRow: buys at the HOLDING's
+  // main account when held (top-ups), else the default new-order account;
+  // sells per account lot (fees + capital-gains tax). planTrades passes
+  // (ticker, qty, price); we resolve the account from the position map.
+  const _buyAcctOf = (tk) => {
     const pp = posByTk2[tk];
-    return pp && pp.broker ? pp.broker : undefined;
+    return pp && pp.broker
+      ? { pea: !!pp.pea, broker: pp.broker }
+      : RB_DEFAULT_ACCOUNT;
   };
   const helpers = {
-    buyCost: (tk, q, px) => estBuyCost(px, q, _brokerOf(tk)),
-    sellNet: (tk, q, px) => estSellNet(px, q, _brokerOf(tk)),
+    buyCost: (tk, q, px) => estBuyCost(tk, px, q, _buyAcctOf(tk)),
+    sellNet: (tk, q, px) =>
+      estSellNet(tk, px, q, posByTk2[tk] ? posByTk2[tk].lots : null),
     lotRound: (tk, q) => lotRound(q, isOpcvmTk(tk)),
   };
   // Price lookup for every model candidate (held OR not) so the planner can
@@ -436,6 +479,7 @@ function computeRebalance() {
   const plan = planResult.buys.map((b) => {
     const mc = mcByTk[b.ticker];
     const p = posByTk2[b.ticker];
+    const acct = _buyAcctOf(b.ticker);
     return {
       ticker: b.ticker,
       name: mc ? mc._name : b.ticker,
@@ -455,6 +499,9 @@ function computeRebalance() {
       sig: mc ? mc._sig : null,
       held: !!(p && p.held > 0),
       opcvm: mc ? mc._isFund : false,
+      // Account the cost was estimated at; the Draft buttons use the same one.
+      pea: !!acct.pea,
+      broker: acct.broker,
       dca: !!b.dca,
       why: _rbBuyWhy(b, mc, p, targets, planResult.sleeve),
     };
@@ -822,6 +869,12 @@ function renderRebalance() {
         tipRow("Price", money(x.px)) +
         tipRow("Qty (whole lots)", money(x.qty, x.opcvm && x.qty % 1 ? 4 : 0)) +
         tipRow("Cost (net fees)", money(x.cost, 0) + " MAD") +
+        tipRow(
+          "Account",
+          (x.pea ? "PEA" : "Regular") +
+            " \u00B7 " +
+            escapeHtml((BROKERS[x.broker] || {}).name || x.broker || ""),
+        ) +
         (x.fv != null ? tipRow("Fair value", money(x.fv)) : "") +
         (x.disc != null ? tipRow("Disc. to FV", pct0(x.disc)) : "") +
         (x.vol != null ? tipRow("Volatility (ann.)", pct0(x.vol)) : "") +
@@ -1015,10 +1068,12 @@ function renderRebalance() {
   }
 
   // ---- (B) Projected mix bars: sector / cycle / style (target vs would-be) ----
-  const _mixBars = (title, arr, capLine, note) => {
+  // capOf: a fixed cap fraction, a function (group) -> cap, or null (no cap).
+  const _mixBars = (title, arr, capOf, note) => {
     if (!arr || !arr.length) return "";
     const bars = arr
       .map((s) => {
+        const capLine = typeof capOf === "function" ? capOf(s) : capOf;
         const over = capLine != null && s.weight > capLine + 1e-9;
         // Per-holding breakdown: list each ticker in this group with its own
         // weight, so hovering (e.g.) "Banks" or "Uncategorized" shows exactly
@@ -1097,7 +1152,8 @@ function renderRebalance() {
       _mixBars(
         "\uD83C\uDFE2 Sector mix (projected)",
         ro.sectors,
-        R.capPct,
+        // Funds have their own cap (rbCapOpcvm), as in the target-weight engine.
+        (s) => (s.name === "OPCVM" ? R.capOpcvm : R.capPct),
         "Projected % of the whole portfolio by sector after the plan. Yellow line = your sector cap; red = over it.",
       ) +
       _mixBars(
@@ -1239,19 +1295,27 @@ function renderRebalance() {
 }
 // Tooltip builders (tipHead/tipRow/tipNote/tipRule) moved to js/01b-tooltip.js.
 
+// Account for a drafted buy: the one the plan row was costed at (held name's
+// main account, else RB_DEFAULT_ACCOUNT).
+function _rbDraftAcct(x) {
+  return x && x.broker
+    ? { pea: !!x.pea, broker: x.broker }
+    : RB_DEFAULT_ACCOUNT;
+}
 function rbDraftOne(tk, px, qty) {
   const today = new Date().toISOString().slice(0, 10);
-  const m = M[tk];
-  const isOpcvm = !!(m && m.cat === "OPCVM");
+  const acct = _rbDraftAcct(
+    (window.__rbPlan || []).find((x) => x.ticker === tk),
+  );
   PENDING.push({
     date: today,
     ticker: tk,
     action: "BUY",
     qty: qty,
     price: px,
-    pea: true,
-    opcvm: isOpcvm,
-    broker: "attijari",
+    pea: acct.pea,
+    opcvm: isOpcvmTk(tk),
+    broker: acct.broker,
   });
   savePending();
   const hint = document.getElementById("rbHint");
@@ -1269,16 +1333,16 @@ function rbDraftAll() {
   const today = new Date().toISOString().slice(0, 10);
   let n = 0;
   plan.forEach((x) => {
-    const m = M[x.ticker];
+    const acct = _rbDraftAcct(x);
     PENDING.push({
       date: today,
       ticker: x.ticker,
       action: "BUY",
       qty: x.qty,
       price: x.px,
-      pea: true,
-      opcvm: !!(m && m.cat === "OPCVM"),
-      broker: "attijari",
+      pea: acct.pea,
+      opcvm: isOpcvmTk(x.ticker),
+      broker: acct.broker,
     });
     n++;
   });
@@ -1677,6 +1741,8 @@ function _cdValuationSignal(m, sc, fv, fvParts, tb, ts, trow) {
   return m2;
 }
 
+// Element focused before the company-detail overlay opened (focus restore).
+let _cdPrevFocus = null;
 window.showCompanyDetail = function (tk) {
   const m = M[tk];
   if (!m) return;
@@ -1710,7 +1776,7 @@ window.showCompanyDetail = function (tk) {
   h +=
     '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">';
   h +=
-    '<div><h2 style="margin:0;display:flex;align-items:center;gap:2px">' +
+    '<div><h2 id="compDetailTitle" style="margin:0;display:flex;align-items:center;gap:2px">' +
     tickerBadge(tk, 36) +
     "<span>" +
     escapeHtml(tk) +
@@ -1874,7 +1940,7 @@ window.showCompanyDetail = function (tk) {
     const st = typeof sectorStats === "function" ? sectorStats() : null;
     const ref = st
       ? _pr.basis === "category"
-        ? st.cat && st.cat[m.cat || ""]
+        ? st.cat && st.cat[m.cat || "Uncategorized"]
         : st.prof && st.prof[prof ? prof.key : ""]
       : null;
     if (ref) {
@@ -1990,15 +2056,41 @@ window.showCompanyDetail = function (tk) {
     };
     document.body.appendChild(ov);
   }
+  // Remember the opener only when not already open (re-render in place keeps
+  // the original opener as the focus-restore target). A just-created overlay
+  // is display:flex from cssText but empty, so it counts as not open.
+  const wasOpen = ov.style.display !== "none" && ov.firstChild != null;
+  if (!wasOpen) _cdPrevFocus = document.activeElement;
   ov.innerHTML =
-    '<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:22px 26px;max-width:860px;width:100%;box-shadow:var(--shadow);max-height:90vh;overflow:auto">' +
+    '<div role="dialog" aria-modal="true" aria-labelledby="compDetailTitle" tabindex="-1" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:22px 26px;max-width:860px;width:100%;box-shadow:var(--shadow);max-height:90vh;overflow:auto">' +
     h +
     "</div>";
   ov.style.display = "flex";
+  if (!wasOpen) document.addEventListener("keydown", _cdOnKey, true);
+  const closeBtn = ov.querySelector('[data-act="closeCompanyDetail"]');
+  try {
+    (closeBtn || ov.firstChild).focus({ preventScroll: true });
+  } catch (e) {}
 };
+// Escape closes the overlay. Capture phase + stopPropagation so a static modal
+// underneath (01c-ui-kit's Escape handler) isn't closed by the same keypress.
+function _cdOnKey(e) {
+  if (e.key !== "Escape") return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeCompanyDetail();
+}
 window.closeCompanyDetail = function () {
   const ov = document.getElementById("compDetailOverlay");
-  if (ov) ov.style.display = "none";
+  document.removeEventListener("keydown", _cdOnKey, true);
+  if (!ov || ov.style.display === "none") return;
+  ov.style.display = "none";
+  const prev = _cdPrevFocus;
+  _cdPrevFocus = null;
+  try {
+    if (prev && prev.isConnected && typeof prev.focus === "function")
+      prev.focus({ preventScroll: true });
+  } catch (e) {}
 };
 // Named handler for the detail-overlay "Draft pending order" button
 // (replaces a compound inline onclick so it can use data-act delegation).
