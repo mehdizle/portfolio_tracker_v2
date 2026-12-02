@@ -105,6 +105,16 @@ describe("computeRow with the IPO flag", () => {
       computeRow(buy({ action: "SELL" }), 300, CTX).fees,
     );
     expect(isIpoBuy(buy({ ipo: true, opcvm: true }), true)).toBe(false);
+    // through the full engine: a fund BUY flagged ipo keeps the fund fee path
+    const fund = computeRow(
+      buy({ ticker: "FCP X", ipo: true, opcvm: true }),
+      0,
+      CTX,
+    );
+    expect(fund.ipo).toBeUndefined();
+    expect(fund.fees).toBe(
+      computeRow(buy({ ticker: "FCP X", opcvm: true }), 0, CTX).fees,
+    );
   });
 
   it("a manual Total TTC still wins over the IPO formula", () => {

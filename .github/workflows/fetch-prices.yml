@@ -11,15 +11,16 @@ name: Fetch latest prices (TradingView)
 
 on:
   schedule:
-    # Mon-Fri. The CSE closes ~16:30 local (Africa/Casablanca), so this leaves
-    # time for TradingView's end-of-day data to settle.
+    # Mon-Fri. The CSE trades until 15:40 Casablanca time (14:40 UTC, or 15:40
+    # UTC during Ramadan) and TradingView is 15 min delayed. Every later slot
+    # rewrites the same day's row, so the latest run's close always wins.
     #
     # NOTE on timing: GitHub cron is best-effort - top-of-the-hour schedules
     # (":00") queue behind everyone else's and can be delayed hours or skipped.
     # So we (1) use an ODD MINUTE (:17), which is picked up sooner than :00, and
-    # (2) add a SECOND, later run as a backup. A duplicate run is harmless: the
-    # `concurrency` group serializes them and the commit step only writes when
-    # the data actually changed, so at most one no-op extra run per day.
+    # (2) add later runs as backups. Duplicate runs are harmless: the
+    # `concurrency` group serializes them and the script only rewrites a file
+    # when its data actually changed, so an extra run commits nothing.
     #
     # Since Nov 2026 GitHub has been starting these 6-15 h late, so there are
     # several slots spread through the evening and night: whichever starts
@@ -49,6 +50,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # Always the LATEST main, not the commit that was current when the run
+          # was queued: with several late-starting slots serialized by
+          # `concurrency`, a queued run would otherwise start from a stale
+          # price-history.json and its push would be rejected.
+          ref: main
 
       - name: Set up Node
         uses: actions/setup-node@v7
