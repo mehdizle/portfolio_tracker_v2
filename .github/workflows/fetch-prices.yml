@@ -35,12 +35,12 @@ on:
     - cron: "17 20 * * 1-5" # 20:17 UTC
     - cron: "17 23 * * 1-5" # 23:17 UTC
     - cron: "17 2 * * 2-6" # 02:17 UTC next morning (Tue-Sat: covers Mon-Fri closes)
-    # WEEKLY SAFETY NET - Saturday midday (11:17 UTC). Besides re-checking
-    # Friday's close, every run backfills any missing day among the last
-    # three trading days from TradingView's previous daily bars (close[1],
-    # close[2]), so this run recovers a Wed/Thu/Fri lost to delayed jobs.
-    # Mon/Tue are beyond what the scanner keeps by Saturday; the weekday runs
-    # backfill those (each looks back two trading days).
+    # WEEKLY SAFETY NET - Saturday midday (11:17 UTC). Every run checks the
+    # last ~4 weeks of real trading days against TradingView's chart history
+    # (scripts/tv-chart-history.mjs) and fills any missing day or index level,
+    # so this run rebuilds any part of the week that delayed jobs missed. If
+    # the (undocumented) chart feed is unavailable, the scanner's two previous
+    # daily bars still cover the last three trading days.
     - cron: "17 11 * * 6"
   workflow_dispatch: {}
 

@@ -22,6 +22,7 @@
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fetchDailyHistory } from "./tv-chart-history.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "public", "prices.json");
@@ -672,6 +673,113 @@ function backfillRows(rows, prevBars, idxPrev, fundTks) {
   return { rows: out, filled: filled.sort() };
 }
 
+/**
+ * Fill null MASI / MSI20 levels on EXISTING rows from index history (pure,
+ * fill-only: a recorded level is never replaced). Returns { rows, filled }.
+ */
+function fillIndexGaps(rows, idxByDay) {
+  const filled = [];
+  const out = rows.map((r) => {
+    const v = r && idxByDay && idxByDay[r.date];
+    if (!v) return r;
+    const masi = r.masi == null && v.masi != null ? v.masi : r.masi;
+    const msi20 = r.msi20 == null && v.msi20 != null ? v.msi20 : r.msi20;
+    if (masi === r.masi && msi20 === r.msi20) return r;
+    filled.push(r.date);
+    return { ...r, masi, msi20 };
+  });
+  return { rows: out, filled };
+}
+
+/**
+ * Which of the given trading days need the chart history (pure)?
+ *   stockDays: no row, or a row with no stock closes (fund NAVs only)
+ *   indexDays: a row with stock closes but a missing MASI or MSI20 level
+ */
+function chartGapDays(rows, tradingDays, fundTks) {
+  const by = new Map((rows || []).map((r) => [r && r.date, r]));
+  const stockDays = [],
+    indexDays = [];
+  for (const day of tradingDays) {
+    const r = by.get(day);
+    const hasStock =
+      r && r.closes && Object.keys(r.closes).some((tk) => !fundTks.has(tk));
+    if (!hasStock) stockDays.push(day);
+    else if (r.masi == null || r.msi20 == null) indexDays.push(day);
+  }
+  return { stockDays, indexDays };
+}
+
+// How far back the chart-history backfill looks (trading days, ~4 weeks).
+const CHART_LOOKBACK_BARS = 20;
+
+/**
+ * Best-effort backfill source with FULL depth: TradingView's chart history
+ * (tv-chart-history.mjs). One cheap request first (the two indices) tells us
+ * the real trading days of the last ~4 weeks; the full stock list is only
+ * fetched if one of those days is missing from the history. Days on or after
+ * the current trading day are excluded (handled by the normal path; today's
+ * bar is unfinished during the session). Never throws.
+ * Returns { stocks: { day: { TICKER: close } }, idx: { day: { masi, msi20 } } }.
+ */
+async function chartHistoryBackfill(payload, session) {
+  const res = { stocks: {}, idx: {} };
+  try {
+    let rows = [];
+    if (existsSync(HISTORY_OUT))
+      rows = JSON.parse(readFileSync(HISTORY_OUT, "utf8")).rows || [];
+    const fundTks = new Set(Object.keys(loadFundIsins()));
+    const ref = await fetchDailyHistory(
+      [INDEX_SYMBOLS.masi, INDEX_SYMBOLS.msi20],
+      { bars: CHART_LOOKBACK_BARS, timeoutMs: 20000 },
+    );
+    if (ref.error)
+      console.warn("fetch-prices: chart history (indices) -", ref.error);
+    const masi = ref.bars[INDEX_SYMBOLS.masi] || [],
+      msi = ref.bars[INDEX_SYMBOLS.msi20] || [];
+    for (const b of masi)
+      (res.idx[b.day] = res.idx[b.day] || {}).masi = b.close;
+    for (const b of msi)
+      (res.idx[b.day] = res.idx[b.day] || {}).msi20 = b.close;
+    const days = masi.map((b) => b.day).filter((d) => d < session.day);
+    if (!days.length) return res;
+    const gaps = chartGapDays(rows, days, fundTks);
+    if (!gaps.stockDays.length && !gaps.indexDays.length) {
+      console.log(
+        `fetch-prices: chart history - no gaps in the last ${days.length} trading days.`,
+      );
+      return res;
+    }
+    if (gaps.indexDays.length)
+      console.log(
+        "fetch-prices: chart history - index levels missing on",
+        gaps.indexDays.join(", "),
+      );
+    if (!gaps.stockDays.length) return res;
+    console.log(
+      "fetch-prices: chart history - missing days",
+      gaps.stockDays.join(", "),
+    );
+    const want = new Set(gaps.stockDays);
+    const syms = ((payload && payload.data) || [])
+      .map((r) => r.s)
+      .filter(Boolean);
+    const all = await fetchDailyHistory(syms, { bars: CHART_LOOKBACK_BARS });
+    if (all.error)
+      console.warn("fetch-prices: chart history (stocks) -", all.error);
+    for (const [sym, list] of Object.entries(all.bars)) {
+      const s = String(sym).split(":").pop().toUpperCase();
+      const tk = TV_TICKER_ALIAS[s] || s;
+      for (const b of list)
+        if (want.has(b.day))
+          (res.stocks[b.day] = res.stocks[b.day] || {})[tk] = b.close;
+    }
+  } catch (e) {
+    console.warn("fetch-prices: chart history skipped -", e && e.message);
+  }
+  return res;
+}
+
 // Append the trading day's closes + index levels to public/price-history.json
 // as ONE row per date (latest wins), pruned to HISTORY_MAX_ROWS. Public data
 // only - no transactions, nothing personal. This is what the app replays
@@ -756,16 +864,29 @@ function appendHistory(records, indices, fundNavs, session) {
   // row (or a row with no stock closes - e.g. one that only holds a fund NAV),
   // reconstruct it from close[k]. Fills gaps a long run of delayed jobs left
   // behind; never overwrites a day that already has stock closes.
-  if (session && session.prevBars) {
+  if (session && (session.prevBars || session.idxHist)) {
+    // Index levels: scanner previous bars win over chart history (both are
+    // TradingView's closes; the scanner is the documented source).
+    const idxAll = {
+      ...(session.idxHist || {}),
+      ...((indices && indices.prev) || {}),
+    };
     const r = backfillRows(
       hist.rows,
-      session.prevBars,
-      (indices && indices.prev) || {},
+      session.prevBars || {},
+      idxAll,
       new Set(Object.keys(loadFundIsins())),
     );
     hist.rows = r.rows;
     for (const day of r.filled)
       console.log(`fetch-prices: backfilled missing history day ${day}.`);
+    const g = fillIndexGaps(hist.rows, idxAll);
+    hist.rows = g.rows;
+    if (g.filled.length)
+      console.log(
+        "fetch-prices: filled missing index levels on",
+        g.filled.join(", "),
+      );
   }
 
   hist.rows.sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -816,9 +937,15 @@ async function main() {
     fetchFundNavs(),
     fetchDividends(),
   ]);
+  const sess = sessionInfo(payload);
+  // Full-depth backfill source (best-effort, see chartHistoryBackfill); the
+  // scanner's own two previous bars still work if the chart feed is down.
+  const chart = await chartHistoryBackfill(payload, sess);
   appendHistory(records, indices, fundNavs, {
-    ...sessionInfo(payload),
-    prevBars: previousBars(payload),
+    ...sess,
+    // scanner previous bars win on overlap (documented source; equal anyway)
+    prevBars: { ...chart.stocks, ...previousBars(payload) },
+    idxHist: chart.idx,
   });
   // Refresh the dividend calendar (public/dividends.json) in the same run. The
   // app upserts it into its calendar on load; best-effort, never blocks prices.
@@ -906,6 +1033,8 @@ export {
   previousWeekday,
   previousBars,
   backfillRows,
+  fillIndexGaps,
+  chartGapDays,
 };
 
 // Run only when executed directly (`node scripts/fetch-prices.mjs`, as the
