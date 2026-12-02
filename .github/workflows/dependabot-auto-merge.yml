@@ -1,8 +1,13 @@
 name: Dependabot auto-merge
-
-# Hands-off dependency updates: when Dependabot opens a PR, enable GitHub's
-# "auto-merge" so the PR merges ITSELF once all required checks pass (the CI
-# workflow in ci.yml: test + build). Nothing merges while tests are red.
+# Hands-off dependency updates: when Dependabot opens a PR, this job waits for
+# the PR's CI checks (ci.yml `verify` = test + build, lint.yml `lint`) to pass
+# on the PR's exact head commit, then merges it. Nothing merges while tests are
+# red or still running.
+#
+# Why it waits itself instead of using `gh pr merge --auto`: main has no branch
+# protection (the price/logo bots push data to it directly), so there are no
+# REQUIRED checks, and `--auto` without required checks merges immediately -
+# before CI has even started.
 #
 # SAFETY: auto-merge covers:
 #   - patch & minor bumps for ANY ecosystem (npm + github-actions)
@@ -14,45 +19,62 @@ name: Dependabot auto-merge
 # manual review, because an npm major can carry breaking changes to the build
 # that a green test suite won't necessarily catch.
 #
-# NOTE: this fires on Dependabot's PRs only. GitHub runs Dependabot events with a
-# read-only token by default, so we grant the minimal write scopes here.
-
+# NOTE: this fires on Dependabot's PRs only. It never checks out or runs the
+# PR's code (pull_request_target runs with write scopes), it only reads check
+# results and merges.
 on: pull_request_target
-
 permissions:
-  contents: write # needed to enable auto-merge / merge the PR
-  pull-requests: write # needed to approve + comment on the PR
-
+  contents: write # needed to merge the PR
+  pull-requests: write # needed to comment on the PR
+  checks: read # needed to read the PR's check results
+  statuses: read
 jobs:
   auto-merge:
     runs-on: ubuntu-24.04
+    timeout-minutes: 50
     if: ${{ github.actor == 'dependabot[bot]' }}
     steps:
       - name: Fetch Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@v3
-
-      - name: Enable auto-merge for patch & minor updates (any ecosystem)
+      - name: Decide whether this update may merge automatically
+        id: decide
+        # patch/minor for any ecosystem, or a GitHub Actions major.
         if: >-
           ${{ steps.meta.outputs.update-type == 'version-update:semver-patch' ||
-              steps.meta.outputs.update-type == 'version-update:semver-minor' }}
-        run: gh pr merge --auto --squash "$PR_URL"
+              steps.meta.outputs.update-type == 'version-update:semver-minor' ||
+              (steps.meta.outputs.update-type == 'version-update:semver-major' &&
+               steps.meta.outputs.package-ecosystem == 'github_actions') }}
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Wait for CI (verify + lint) to pass, then merge
+        if: ${{ steps.decide.outputs.ok == 'true' }}
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Enable auto-merge for GitHub Actions MAJOR updates
-        # Actions majors are low-risk (small, CI-exercised, no app-code blast
-        # radius), so merge them automatically too - but ONLY for the
-        # github-actions ecosystem, never npm.
-        if: >-
-          ${{ steps.meta.outputs.update-type == 'version-update:semver-major' &&
-              steps.meta.outputs.package-ecosystem == 'github_actions' }}
-        run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
+        run: |
+          # Poll up to ~45 min. Checks can start late, and a cancelled run is
+          # replaced by a newer one, so "not there yet" and "cancel" mean wait.
+          for i in $(seq 1 135); do
+            states=$(gh pr checks "$PR_URL" --json name,bucket \
+              --jq '[.[] | select(.name == "verify" or .name == "lint") | .name + "=" + .bucket] | sort | join(" ")' || true)
+            echo "checks: ${states:-none yet}"
+            case " $states " in
+              *=fail*)
+                echo "CI failed - not merging."
+                exit 1
+                ;;
+            esac
+            if [ "$states" = "lint=pass verify=pass" ]; then
+              # --match-head-commit: refuse if Dependabot pushed a new commit
+              # after these checks ran (its own run of this job handles that).
+              gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Timed out waiting for CI - leaving the PR open."
+          exit 1
       - name: Leave a note on npm MAJOR updates (manual review)
         # npm majors still require a human: a green test suite can miss a
         # breaking build/runtime change in a major Vite/Vitest bump.
