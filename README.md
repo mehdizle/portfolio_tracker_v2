@@ -449,7 +449,10 @@ JS + Highcharts via CDN). Dev tooling: **Vite** (build) and **Vitest** (tests).
 - **Dependabot** opens one grouped PR per week for npm and one for GitHub Actions.
   `dependabot-auto-merge.yml` auto-merges them once CI is green — patch/minor for
   any ecosystem, and **major** bumps for GitHub Actions only (npm majors wait for
-  manual review).
+  manual review). The job itself waits for the PR's `verify` and `lint` checks
+  to pass on the PR's head commit and then merges; GitHub's own `--auto` merge
+  isn't used because `main` has no required checks, so it would merge before
+  CI ran.
 
 ### Pinned versions
 
