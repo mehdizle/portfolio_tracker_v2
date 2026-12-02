@@ -72,6 +72,8 @@ document.getElementById("importCsv").onchange = (e) => {
         // knows this ticker as a fund, flag it (same as the add-form).
         if (o.opcvm !== true && M[o.ticker] && M[o.ticker].cat === "OPCVM")
           o.opcvm = true;
+        // IPO flag is only meaningful on a stock BUY (same rule as the forms).
+        if (o.ipo && (o.action !== "BUY" || o.opcvm)) delete o.ipo;
         // OPCVM parity with the add-form: if a row has a Total but no unit price
         // (funds are entered by Quantity + Total TTC), derive the unit price so
         // the row survives the filter below and stores identically to a

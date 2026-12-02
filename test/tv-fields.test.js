@@ -284,6 +284,22 @@ describe("price history is dated by the trading day, not the run time", () => {
     expect(sessionInfo(none, at("2026-12-01T10:00:00Z")).inSession).toBe(true);
   });
 
+  it("without a bar time, never trusts the clock during trading hours", () => {
+    // Scanner says the market is closed but omits the bar time: the clock
+    // alone can't tell which day it is, so skip rather than overwrite
+    // Friday's close with Monday's prices.
+    const closedNoTime = {
+      data: [row("X", { close: 1, current_session: "out_of_session" })],
+    };
+    expect(
+      sessionInfo(closedNoTime, at("2026-11-30T15:00:00Z")).inSession,
+    ).toBe(true);
+    // ...but after the settled close it records today
+    expect(sessionInfo(closedNoTime, at("2026-11-30T17:00:00Z"))).toMatchObject(
+      { day: "2026-11-30", inSession: false },
+    );
+  });
+
   it("previousWeekday skips weekends", () => {
     expect(previousWeekday(at("2026-11-30T12:00:00Z"))).toBe("2026-11-27"); // Mon -> Fri
     expect(previousWeekday(at("2026-12-02T12:00:00Z"))).toBe("2026-12-01");

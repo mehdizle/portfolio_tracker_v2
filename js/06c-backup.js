@@ -972,6 +972,10 @@ document.getElementById("txnEditSel").onclick = () => {
         else delete t.total;
       }
       if (t.auto) delete t.auto; // manual edit -> no longer auto
+      // The IPO flag only belongs on a stock BUY: drop it if the edit turned
+      // the row into a sell/dividend or a fund (else it would silently come
+      // back if the row were later edited back to a stock BUY).
+      if (t.ipo && (t.action !== "BUY" || t.opcvm)) delete t.ipo;
     });
     saveTxns(TXNS);
     m.style.display = "none";

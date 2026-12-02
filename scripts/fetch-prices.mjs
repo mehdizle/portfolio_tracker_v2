@@ -520,10 +520,12 @@ function writeDividends(result) {
 // Source of truth: each scanner row's `time` (open time of the daily bar the
 // price belongs to) -> the most common UTC date across rows. `current_session`
 // tells whether the market is trading right now (then the prices aren't a
-// close). If the scanner omits both, fall back to the clock, knowing the
-// session: Casablanca trades ~08:30-15:30 UTC (Morocco is UTC+1; TradingView is
-// 15 min delayed), so before 08:30 UTC the latest close is the previous
-// weekday's, and 08:30-15:50 UTC is intraday.
+// close). If the scanner omits the bar time, fall back to the clock. The CSE
+// trades 09:30-15:40 Casablanca time (src/core/market-session.js), i.e.
+// 08:30-14:40 UTC at UTC+1 and 09:30-15:40 UTC during Ramadan (UTC+0), and
+// TradingView is 15 min delayed. So the window treated as "intraday" is a
+// deliberately wide 08:30-15:50 UTC (safe in both offsets): before it the
+// latest close is the previous weekday's, after it it's today's.
 const SESSION_OPEN_UTC_MIN = 8 * 60 + 30;
 const SESSION_CLOSED_UTC_MIN = 15 * 60 + 50;
 
@@ -574,12 +576,15 @@ function sessionInfo(payload, now = new Date()) {
   const inSession = known ? open > known / 2 : clockInSession;
   if (best) return { day: best, inSession, source: "bar time" };
   // Clock fallback: after the close (weekday) it's today; otherwise the latest
-  // close is the previous weekday's (covers pre-open, weekends).
+  // close is the previous weekday's (covers pre-open, weekends). Between the
+  // open and the settled close the clock can't tell which day the prices
+  // belong to (closed early? not open yet?), so treat it as in session and
+  // skip the row rather than risk overwriting the previous day's close.
   const day =
     weekday && mins >= SESSION_CLOSED_UTC_MIN
       ? isoDay(now)
       : previousWeekday(now);
-  return { day, inSession, source: "clock" };
+  return { day, inSession: inSession || clockInSession, source: "clock" };
 }
 
 // Append the trading day's closes + index levels to public/price-history.json
@@ -612,6 +617,7 @@ function appendHistory(records, indices, fundNavs, session) {
       /* unreadable -> start fresh */
     }
   }
+  const rowsBefore = JSON.stringify(hist.rows); // to skip no-op rewrites below
   // One row per date: drop any existing same-day row, then append the fresh one
   // (today's stock closes + index levels). Fund NAVs are placed separately, on
   // their OWN pricing date, below.
@@ -629,7 +635,9 @@ function appendHistory(records, indices, fundNavs, session) {
       date: today,
       masi: indices.masi,
       msi20: indices.msi20,
-      closes: { ...keep, ...closes },
+      // stocks first, then kept fund cells: same key order as a row written
+      // the usual way, so an unchanged row serializes identically
+      closes: { ...closes, ...keep },
     });
   }
 
@@ -662,6 +670,13 @@ function appendHistory(records, indices, fundNavs, session) {
   hist.rows.sort((a, b) => (a.date < b.date ? -1 : 1));
   if (hist.rows.length > HISTORY_MAX_ROWS)
     hist.rows = hist.rows.slice(hist.rows.length - HISTORY_MAX_ROWS);
+  // Only rewrite the file when a row actually changed. Bumping _updated on an
+  // otherwise identical file made every extra cron slot (and every in-session
+  // run) commit + redeploy for nothing.
+  if (JSON.stringify(hist.rows) === rowsBefore) {
+    console.log("fetch-prices: history unchanged - not rewriting.");
+    return;
+  }
   hist._updated = new Date().toISOString();
   hist._count = hist.rows.length;
 
