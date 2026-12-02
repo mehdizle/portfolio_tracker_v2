@@ -233,6 +233,56 @@ describe("UI smoke: boot resilience", () => {
     );
   });
 
+  it("dashboard Cash Available adds the initial balance and skips trades before it", () => {
+    localStorage.setItem(
+      "casa_portfolio_txns_v1",
+      JSON.stringify([
+        {
+          date: "2025-12-01",
+          ticker: "ATW",
+          action: "BUY",
+          qty: 10,
+          price: 500,
+          pea: false,
+          broker: "attijari",
+        },
+      ]),
+    );
+    localStorage.setItem(
+      "casa_master_v1",
+      JSON.stringify({
+        ATW: {
+          name: "Attijariwafa Bank",
+          cat: "Banking",
+          cycle: "Cyclical",
+          style: "Compounder",
+          price: 520,
+        },
+      }),
+    );
+    localStorage.setItem(
+      "casa_cash_v1",
+      JSON.stringify([
+        {
+          date: "2026-01-01",
+          type: "initial",
+          amount: 10000,
+          broker: "attijari",
+        },
+        {
+          date: "2026-01-02",
+          type: "withdrawal",
+          amount: 1000,
+          broker: "attijari",
+        },
+      ]),
+    );
+    loadApp();
+    const cards = [...document.querySelectorAll("#kpiRow .card")];
+    const cash = cards.find((c) => /Cash Available/.test(c.textContent));
+    expect(cash).toBeTruthy();
+    expect(cash.querySelector(".value").textContent).toBe("9,000 MAD");
+  });
   it("survives corrupt localStorage without throwing (resilience)", () => {
     // The app's loaders are corruption-safe (safeParseLS quarantines bad data),
     // so boot should NOT throw even on garbage. (It logs a corruption warning;

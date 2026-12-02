@@ -1048,6 +1048,10 @@ function loadCash() {
   const parsed = safeParseLS(CASH_LS, raw, [], "Cash movements");
   return Array.isArray(parsed.value) ? parsed.value : [];
 }
+// Deposits and the "initial" balance add cash; withdrawals and fees remove it.
+function cashMovementSign(type) {
+  return type === "deposit" || type === "initial" ? 1 : -1;
+}
 function saveCash(arr) {
   if (safeSetItem(CASH_LS, JSON.stringify(arr))) markSaved();
   else markSaveFailed();
@@ -1085,7 +1089,7 @@ function renderCash() {
   // Compute running balance from user cash movements (deposits/withdrawals/fees)
   let bal = 0;
   const rows = movements.map((m, i) => {
-    const sign = m.type === "deposit" ? 1 : -1;
+    const sign = cashMovementSign(m.type);
     const amt = Math.abs(m.amount) * sign;
     const _future = m.date > _today;
     if (!_future) {
