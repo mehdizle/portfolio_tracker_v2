@@ -196,11 +196,13 @@ function gotoTab(v) {
 // Fee-inclusive cost of pending BUY orders (all accounts). Mirrors the cash
 // tab's calculation: uses computeRow for accurate brokerage-inclusive cost,
 // falling back to gross qty\u00D7price if computeRow throws.
-function pendingBuyCost() {
+// Optional `upTo` (YYYY-MM-DD) skips orders dated after it, as the Cash tab does.
+function pendingBuyCost(upTo) {
   let cost = 0;
   const list = Array.isArray(PENDING) ? PENDING : [];
   list.forEach((o) => {
     if (o.action !== "BUY") return;
+    if (upTo && o.date > upTo) return;
     try {
       const rr = computeRow({
         action: "BUY",
@@ -231,21 +233,30 @@ function dashCashAvailable(enriched) {
   try {
     const _today = new Date().toISOString().slice(0, 10);
     const mov = typeof loadCash === "function" ? loadCash() : [];
-    (Array.isArray(mov) ? mov : []).forEach((m) => {
-      if (!m || m.date > _today) return; // ignore future-dated movements
-      const sign = m.type === "deposit" ? 1 : -1;
+    const _mov = (Array.isArray(mov) ? mov : [])
+      .filter(Boolean)
+      .slice()
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    // An "initial" balance entry sets the reference date: trades before it are
+    // already reflected in that balance (same rule as the Cash tab).
+    const _init = _mov.find((m) => m.type === "initial");
+    const refDate = _init ? _init.date : null;
+    _mov.forEach((m) => {
+      if (m.date > _today) return; // ignore future-dated movements
+      const sign = cashMovementSign(m.type);
       bal += Math.abs(m.amount || 0) * sign;
     });
     let tradingCash = 0;
     (Array.isArray(enriched) ? enriched : []).forEach((e) => {
       if (typeof e.net !== "number" || e.date > _today) return;
+      if (refDate && e.date < refDate) return;
       // exclude saham-regular (bank-funded) - matches the Cash tab.
       if (txnBroker(e) === "saham" && !e.pea) return;
       tradingCash += e.net;
     });
     bal += tradingCash;
   } catch (_e) {}
-  return bal - pendingBuyCost();
+  return bal - pendingBuyCost(new Date().toISOString().slice(0, 10));
 }
 
 // Dashboard dividend estimates. Reuses the Dividends-tab per-dividend math

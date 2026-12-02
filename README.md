@@ -403,7 +403,9 @@ onboarding.test.js           new-ticker (IPO) onboarding: record creation, trade
 ui-smoke.test.js             loads the real concatenated UI bundle in jsdom: boots without
                              throwing, publishes data-act handlers to window, survives
                              seeded + corrupt localStorage (first automated UI-layer coverage),
-                             and drives the Data-tab category dropdown editor end to end
+                             drives the Data-tab category dropdown editor end to end, and
+                             checks the dashboard Cash Available adds an "initial" balance
+                             and skips trades dated before it
 ```
 
 ---
