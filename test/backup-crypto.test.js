@@ -46,7 +46,7 @@ describe("backup-crypto: encrypt envelope shape", () => {
     const env = await encryptBackup(sample, "pw");
     expect(env._type).toBe("casa_encrypted_backup");
     expect(env.kdf).toBe("PBKDF2-SHA256");
-    expect(env.iterations).toBe(250000);
+    expect(env.iterations).toBe(600000);
     // salt/iv/ct are base64 strings and present
     for (const k of ["salt", "iv", "ct"]) {
       expect(typeof env[k]).toBe("string");
@@ -116,5 +116,55 @@ describe("backup-crypto: wrong password / tamper", () => {
     await expect(decryptBackup({ foo: "bar" }, "pw")).rejects.toThrow(
       /not an encrypted backup/i,
     );
+  });
+});
+describe("backup-crypto: iteration count", () => {
+  // Build an envelope the way the previous version did (250k iterations), to
+  // prove old backups still restore after the 600k bump.
+  async function legacyEnvelope(obj, pass, iterations) {
+    const enc = new TextEncoder();
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(pass),
+      { name: "PBKDF2" },
+      false,
+      ["deriveKey"],
+    );
+    const key = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+      base,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt"],
+    );
+    const ct = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      enc.encode(JSON.stringify(obj)),
+    );
+    const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+    return {
+      _type: "casa_encrypted_backup",
+      _v: 1,
+      _app: "casa_portfolio_tracker",
+      kdf: "PBKDF2-SHA256",
+      iterations,
+      salt: b64(salt),
+      iv: b64(iv),
+      ct: b64(ct),
+    };
+  }
+  it("still decrypts a backup written with the old 250k iterations", async () => {
+    const env = await legacyEnvelope(sample, "old-pass", 250000);
+    expect(await decryptBackup(env, "old-pass")).toEqual(sample);
+  });
+  it("rejects an envelope with an out-of-range iteration count", async () => {
+    const env = await encryptBackup(sample, "pw");
+    const weak = decryptBackup({ ...env, iterations: 1000 }, "pw");
+    await expect(weak).rejects.toThrow(/Unsupported/);
+    const huge = decryptBackup({ ...env, iterations: 1e9 }, "pw");
+    await expect(huge).rejects.toThrow(/Unsupported/);
   });
 });
