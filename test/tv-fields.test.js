@@ -9,7 +9,13 @@
 //   - the paste parser read "47.70 B" as 47.7
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { COLUMNS, toRecords, issuerKey } from "../scripts/fetch-prices.mjs";
+import {
+  COLUMNS,
+  toRecords,
+  issuerKey,
+  sessionInfo,
+  previousWeekday,
+} from "../scripts/fetch-prices.mjs";
 
 // Build a scanner payload row from {tvField: value}; missing fields -> null.
 const row = (sym, fields) => ({
@@ -210,5 +216,76 @@ describe("dividend calendar: issuer matching survives renames", () => {
     expect(issuerKey("SANLAM MAROC")).toBe("SANLAM MAROC");
     expect(issuerKey("SALAFIN")).toBe("SALAFIN");
     expect(issuerKey("SAMIR")).toBe("SAMIR");
+  });
+});
+
+describe("price history is dated by the trading day, not the run time", () => {
+  // GitHub started the 18:17 UTC job 6-15 h late, so every close was stamped
+  // with the next day, Friday closes were dropped (late run on a Saturday) and
+  // a run during the next session recorded intraday prices as a close.
+  const bar = (iso) => Date.parse(iso) / 1000; // daily bar open time (unix s)
+  const payload = (time, session, n = 3) => ({
+    data: Array.from({ length: n }, (_, i) =>
+      row("T" + i, { close: 1, time, current_session: session }),
+    ),
+  });
+  const at = (iso) => new Date(iso);
+
+  it("requests the bar time and session from the scanner", () => {
+    expect(COLUMNS).toContain("time");
+    expect(COLUMNS).toContain("current_session");
+  });
+
+  it("uses the bar's date even when the job runs the next morning", () => {
+    const s = sessionInfo(
+      payload(bar("2026-12-01T09:30:00Z"), "out_of_session"),
+      at("2026-12-02T03:00:00Z"),
+    );
+    expect(s).toEqual({
+      day: "2026-12-01",
+      inSession: false,
+      source: "bar time",
+    });
+  });
+
+  it("keeps Friday's close when the late run lands on Saturday", () => {
+    const s = sessionInfo(
+      payload(bar("2026-11-27T09:30:00Z"), "out_of_session"),
+      at("2026-11-28T01:28:00Z"),
+    );
+    expect(s.day).toBe("2026-11-27");
+    expect(s.inSession).toBe(false);
+  });
+
+  it("flags a run during the session so intraday prices aren't saved as a close", () => {
+    const s = sessionInfo(
+      payload(bar("2026-12-01T09:30:00Z"), "market"),
+      at("2026-12-01T09:21:00Z"),
+    );
+    expect(s.inSession).toBe(true);
+  });
+
+  it("falls back to the clock when the scanner omits the bar time", () => {
+    const none = { data: [row("X", { close: 1 })] };
+    expect(sessionInfo(none, at("2026-12-01T17:00:00Z"))).toMatchObject({
+      day: "2026-12-01",
+      inSession: false,
+      source: "clock",
+    });
+    expect(sessionInfo(none, at("2026-12-01T03:00:00Z")).day).toBe(
+      "2026-11-30",
+    ); // pre-open -> yesterday
+    expect(sessionInfo(none, at("2026-11-30T05:00:00Z")).day).toBe(
+      "2026-11-27",
+    ); // Monday pre-open -> Friday
+    expect(sessionInfo(none, at("2026-11-28T02:00:00Z")).day).toBe(
+      "2026-11-27",
+    ); // Saturday -> Friday
+    expect(sessionInfo(none, at("2026-12-01T10:00:00Z")).inSession).toBe(true);
+  });
+
+  it("previousWeekday skips weekends", () => {
+    expect(previousWeekday(at("2026-11-30T12:00:00Z"))).toBe("2026-11-27"); // Mon -> Fri
+    expect(previousWeekday(at("2026-12-02T12:00:00Z"))).toBe("2026-12-01");
   });
 });

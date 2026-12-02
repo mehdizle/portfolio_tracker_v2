@@ -289,8 +289,10 @@ Prices and the value-over-time curve are **hands-off** — you don't need to kee
 the app open or paste anything.
 
 1. **Fetch (server-side, weekdays).** `.github/workflows/fetch-prices.yml` runs
-   on a cron (18:17 UTC Mon–Fri after the CSE close, plus a 20:17 UTC backup
-   run in case GitHub delays the first) and on demand from the
+   on a cron with several slots after the CSE close (15:47, 18:17, 20:17 and
+   23:17 UTC Mon–Fri, plus 02:17 UTC the next morning), because GitHub often
+   starts scheduled runs hours late; the extra slots are no-ops once the day's
+   close is recorded. It also runs on demand from the
    Actions tab. It runs `scripts/fetch-prices.mjs`, which POSTs to TradingView's
    public scanner — the same request the `tradingview-screener` library makes,
    no auth, no scraping, and no browser CORS wall because it runs in CI.
@@ -342,7 +344,10 @@ Because the curve is recomputed from the public daily history × your local
 ledger, it is complete and gap-free no matter when you open the app, and it
 starts collecting from the first day the fetch workflow ran (there is no
 back-fill of dates before that). The benchmark line (MASI / MASI-20) needs **two
-or more** dated rows before it can draw. GitHub pauses scheduled workflows after
+or more** dated rows before it can draw. Each row is dated by the **trading day**
+the prices belong to (TradingView's daily-bar time), not by when the job ran,
+so a late run can't mis-date or drop a close, and a run that lands during the
+next session doesn't record intraday prices as a close. GitHub pauses scheduled workflows after
 ~60 days of no repo activity, so a very long absence can stop collection until
 the next push or manual run.
 
@@ -379,7 +384,8 @@ tv-fields.test.js            TradingView metric meaning/units on both paths: 52-
                              range, NET debt/EBITDA (derived), latest-quarter P/B, TTM revenue,
                              %->decimal scaling, paste K/M/B suffixes, TTM->FY FCF fallback,
                              FCF red flag skipped for banks/insurers/REITs, dividend-calendar
-                             issuer matching that ignores legal suffixes (SA, S.A., SCA...)
+                             issuer matching that ignores legal suffixes (SA, S.A., SCA...),
+                             history rows dated by the trading day (late runs, weekends, in-session)
 onboarding.test.js           new-ticker (IPO) onboarding: record creation, trade-price stand-in
                              replaced by any real price, fill-only refresh, clearable stale
                              net-debt, data-completeness issue codes
