@@ -63,9 +63,10 @@ function appConfirm(message, opts) {
       document.removeEventListener("keydown", onKey);
       res(v);
     };
+    // Enter on a focused button is left to that button (Cancel must cancel).
     const onKey = (e) => {
       if (e.key === "Escape") done(false);
-      else if (e.key === "Enter") done(true);
+      else if (e.key === "Enter" && e.target.tagName !== "BUTTON") done(true);
     };
     back.querySelector(".qw-cancel").onclick = () => done(false);
     back.querySelector(".qw-ok").onclick = () => done(true);
@@ -110,7 +111,8 @@ function appPrompt(label, value, opts) {
     };
     const onKey = (e) => {
       if (e.key === "Escape") done(null);
-      else if (e.key === "Enter") done(inp.value);
+      else if (e.key === "Enter" && e.target.tagName !== "BUTTON")
+        done(inp.value);
     };
     if (showToday) {
       back.querySelector(".qw-today").onclick = () => {

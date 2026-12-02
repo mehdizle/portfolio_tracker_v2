@@ -784,6 +784,8 @@ document.getElementById("txnDelSel").onclick = async () => {
     (c) => +c.dataset.idx,
   );
   if (!idxs.length) return;
+  // Capture the rows now; delete by identity after the dialog closes.
+  const drop = new Set(idxs.map((i) => TXNS[i]).filter(Boolean));
   if (
     !(await appConfirm(
       "Delete " +
@@ -792,8 +794,7 @@ document.getElementById("txnDelSel").onclick = async () => {
     ))
   )
     return;
-  const drop = new Set(idxs);
-  TXNS = TXNS.filter((t, i) => !drop.has(i));
+  TXNS = TXNS.filter((t) => !drop.has(t));
   saveTxns(TXNS);
   render();
 };
@@ -833,10 +834,17 @@ document.getElementById("txnToPending").onclick = async () => {
       broker: t.broker || txnBroker(t),
     };
     if (typeof t.total === "number" && t.total > 0) o.total = t.total;
+    // Keep the fund / IPO flags and the split-order id, so re-validating the
+    // order gives the same fees as before the move.
+    if (t.opcvm === true) o.opcvm = true;
+    if (t.ipo === true) o.ipo = true;
+    if (t._ord != null) o._ord = t._ord;
     PENDING.push(o);
   });
-  const drop = new Set(idxs.filter((i) => TXNS[i] && TXNS[i].action !== "DIV"));
-  TXNS = TXNS.filter((t, i) => !drop.has(i));
+  // Remove by identity: the indexes were read before the confirm dialog and
+  // could point at different rows by now.
+  const moved = new Set(movable);
+  TXNS = TXNS.filter((t) => !moved.has(t));
   saveTxns(TXNS);
   savePending();
   render();

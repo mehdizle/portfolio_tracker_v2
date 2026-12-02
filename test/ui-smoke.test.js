@@ -283,6 +283,82 @@ describe("UI smoke: boot resilience", () => {
     expect(cash).toBeTruthy();
     expect(cash.querySelector(".value").textContent).toBe("9,000 MAD");
   });
+  // Lets pending promise callbacks (dialog results) run.
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const twoBuys = () => [
+    {
+      date: "2026-01-05",
+      ticker: "ATW",
+      action: "BUY",
+      qty: 10,
+      price: 500,
+      pea: false,
+      broker: "attijari",
+      ipo: true,
+      _ord: 7,
+    },
+    {
+      date: "2026-01-06",
+      ticker: "IAM",
+      action: "BUY",
+      qty: 4,
+      price: 100,
+      pea: false,
+      broker: "attijari",
+    },
+  ];
+  it("Enter on a focused Cancel button cancels the confirm dialog", async () => {
+    localStorage.setItem("casa_portfolio_txns_v1", JSON.stringify(twoBuys()));
+    loadApp();
+    window.delTxn(0);
+    const cancel = document.querySelector(".qwmodal-back .qw-cancel");
+    cancel.focus();
+    cancel.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    // Enter must not have confirmed the delete; the browser would then click
+    // the focused Cancel button, which we do explicitly here.
+    cancel.click();
+    await flush();
+    const txns = JSON.parse(localStorage.getItem("casa_portfolio_txns_v1"));
+    expect(txns).toHaveLength(2);
+  });
+  it("moving a transaction to Pending keeps its IPO flag and order id", async () => {
+    localStorage.setItem("casa_portfolio_txns_v1", JSON.stringify(twoBuys()));
+    loadApp();
+    const chk = document.querySelector('.txnChk[data-idx="0"]');
+    expect(chk).toBeTruthy();
+    chk.checked = true;
+    document.getElementById("txnToPending").click();
+    document.querySelector(".qwmodal-back .qw-ok").click();
+    await flush();
+    const pend = JSON.parse(localStorage.getItem("casa_pending_v1"));
+    expect(pend).toHaveLength(1);
+    expect(pend[0]).toMatchObject({ ticker: "ATW", ipo: true, _ord: 7 });
+    const txns = JSON.parse(localStorage.getItem("casa_portfolio_txns_v1"));
+    expect(txns.map((t) => t.ticker)).toEqual(["IAM"]);
+  });
+  it("bulk Validate opens one fill dialog at a time and records each order", async () => {
+    localStorage.setItem(
+      "casa_pending_v1",
+      JSON.stringify(twoBuys().map(({ ipo: _i, _ord: _o, ...o }) => o)),
+    );
+    loadApp();
+    document.querySelectorAll(".pendChk").forEach((c) => (c.checked = true));
+    document.getElementById("pendValSel").click();
+    document.querySelector(".qwmodal-back .qw-ok").click(); // bulk confirm
+    await flush();
+    for (let n = 0; n < 2; n++) {
+      const dialogs = document.querySelectorAll(".qwmodal-back");
+      expect(dialogs).toHaveLength(1);
+      dialogs[0].querySelector(".qw-ok").click(); // accept prefilled fill
+      await flush();
+    }
+    expect(document.querySelectorAll(".qwmodal-back")).toHaveLength(0);
+    const txns = JSON.parse(localStorage.getItem("casa_portfolio_txns_v1"));
+    expect(txns.map((t) => t.ticker).sort()).toEqual(["ATW", "IAM"]);
+    expect(JSON.parse(localStorage.getItem("casa_pending_v1"))).toEqual([]);
+  });
   it("survives corrupt localStorage without throwing (resilience)", () => {
     // The app's loaders are corruption-safe (safeParseLS quarantines bad data),
     // so boot should NOT throw even on garbage. (It logs a corruption warning;

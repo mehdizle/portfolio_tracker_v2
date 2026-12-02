@@ -33,6 +33,7 @@ function savePending() {
   // when the dashboard isn't mounted.
   if (typeof refreshKpiRow === "function") refreshKpiRow();
 }
+// The pending order object being edited (not its index; see EDIT_IX).
 let PEND_EDIT = null;
 
 // ---------- Order ID (groups split fills of ONE order) ----------
@@ -179,9 +180,14 @@ document.getElementById("addPending").onclick = () => {
   }
   if (PEND_EDIT != null) {
     // Keep the existing order id when editing (don't renumber an order).
-    if (PENDING[PEND_EDIT] && PENDING[PEND_EDIT]._ord != null)
-      o._ord = PENDING[PEND_EDIT]._ord;
-    PENDING[PEND_EDIT] = o;
+    const _pix = PENDING.indexOf(PEND_EDIT);
+    if (PEND_EDIT._ord != null) o._ord = PEND_EDIT._ord;
+    if (_pix >= 0) PENDING[_pix] = o;
+    else {
+      // Edited order was validated or deleted meanwhile: keep the input as new.
+      PENDING.push(o);
+      toast("The edited order no longer existed; saved as a new one.", "warn");
+    }
     PEND_EDIT = null;
     document.getElementById("addPending").textContent = "Add order";
     document.getElementById("cancelPendingEdit").style.display = "none";
@@ -271,6 +277,9 @@ document.getElementById("cancelPendingEdit").onclick = () => {
 
 window.prefillDividend = function (tk, amount, payDate, exDate) {
   // Prefill a DIV transaction in the Transactions Add form. Qty = eligible shares at ex-date.
+  // Leave any edit in progress first, so "Add" creates a new row instead of
+  // overwriting the transaction that was being edited.
+  if (EDIT_IX != null) document.getElementById("cancelEdit").click();
   const elig = exDate
     ? heldBefore(tk, false, exDate) + heldBefore(tk, true, exDate)
     : 0;
@@ -306,6 +315,7 @@ window.prefillDividend = function (tk, amount, payDate, exDate) {
 
 window.prefillPending = function (tk) {
   const px = M[tk] && M[tk].price != null ? M[tk].price : "";
+  if (PEND_EDIT != null) document.getElementById("cancelPendingEdit").click();
   gotoTab("pending");
   const g = (id) => document.getElementById(id);
   if (g("pDate")) g("pDate").value = _qwTodayISO();
@@ -332,7 +342,7 @@ window.prefillPending = function (tk) {
 window.editPending = function (i) {
   const o = PENDING[i];
   if (!o) return;
-  PEND_EDIT = i;
+  PEND_EDIT = o;
   window._loadingEditForm = true;
   // Schema-driven prefill for the plain value/checkbox fields (so a new field is
   // prefilled automatically). Fields needing special handling (broker fallback,
@@ -372,7 +382,12 @@ window.editPending = function (i) {
   window.scrollTo(0, 0);
 };
 window.delPending = async function (i) {
+  const target = PENDING[i];
+  if (!target) return;
   if (!(await appConfirm("Delete (cancel) this pending order?"))) return;
+  // The list can change while the dialog is open; delete by identity.
+  i = PENDING.indexOf(target);
+  if (i < 0) return;
   PENDING.splice(i, 1);
   savePending();
   renderPending();
@@ -383,6 +398,10 @@ window.validatePending = async function (i) {
   const isDiv = o.action === "DIV";
   const f = await appFillDialog(o, isDiv, money);
   if (f === null) return;
+  // The list can change while the dialog is open (another fill, a delete, a
+  // re-render), so re-resolve this order by identity before writing back.
+  i = PENDING.indexOf(o);
+  if (i < 0) return;
   const fillDate = f.date;
   if (fillDate === null || String(fillDate).trim() === "") {
     toast("Please enter a date.", "warn");
@@ -527,6 +546,8 @@ document.getElementById("pendDelSel").onclick = async () => {
     (c) => +c.dataset.idx,
   );
   if (!idxs.length) return;
+  // Capture the orders now; delete by identity after the dialog closes.
+  const drop = new Set(idxs.map((i) => PENDING[i]).filter(Boolean));
   if (
     !(await appConfirm(
       "Delete " +
@@ -535,8 +556,7 @@ document.getElementById("pendDelSel").onclick = async () => {
     ))
   )
     return;
-  const drop = new Set(idxs);
-  PENDING = PENDING.filter((o, i) => !drop.has(i));
+  PENDING = PENDING.filter((o) => !drop.has(o));
   savePending();
   renderPending();
 };
@@ -557,11 +577,13 @@ document.getElementById("pendValSel").onclick = async () => {
     ))
   )
     return;
-  targets.forEach((o) => {
+  // One dialog at a time: await each fill before opening the next, otherwise
+  // every dialog opens at once and their writes race on shifting indexes.
+  for (const o of targets) {
     const cur = PENDING.indexOf(o); // resolve by identity \u2014 indices shift as orders are removed/reduced
-    if (cur < 0) return; // already fully filled/removed
-    validatePending(cur); // handles full or partial fill + its own confirmation
-  });
+    if (cur < 0) continue; // already fully filled/removed
+    await validatePending(cur); // handles full or partial fill + its own confirmation
+  }
   document
     .querySelectorAll(".pendChk,#pendSelectAll")
     .forEach((c) => (c.checked = false));
