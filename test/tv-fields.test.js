@@ -17,6 +17,8 @@ import {
   previousWeekday,
   previousBars,
   backfillRows,
+  fillIndexGaps,
+  chartGapDays,
 } from "../scripts/fetch-prices.mjs";
 
 // Build a scanner payload row from {tvField: value}; missing fields -> null.
@@ -361,6 +363,43 @@ describe("price history is dated by the trading day, not the run time", () => {
       "2026-11-27",
     ]);
     expect(rows).toHaveLength(2); // input not mutated
+  });
+
+  it("chartGapDays finds days missing stock closes or index levels", () => {
+    const funds = new Set(["FCP A"]);
+    const rows = [
+      { date: "2026-11-20", masi: null, msi20: null, closes: { ATW: 678.5 } }, // index gap
+      { date: "2026-11-23", masi: 1, msi20: 1, closes: { ATW: 677 } }, // complete
+      { date: "2026-11-24", masi: null, msi20: null, closes: { "FCP A": 900 } }, // fund only
+    ];
+    expect(
+      chartGapDays(
+        rows,
+        ["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25"],
+        funds,
+      ),
+    ).toEqual({
+      stockDays: ["2026-11-24", "2026-11-25"],
+      indexDays: ["2026-11-20"],
+    });
+  });
+
+  it("fillIndexGaps fills only missing MASI / MSI20 levels", () => {
+    const rows = [
+      { date: "2026-11-20", masi: null, msi20: null, closes: {} },
+      { date: "2026-11-23", masi: 16700, msi20: null, closes: {} },
+      { date: "2026-11-24", masi: 16764.82, msi20: 1251, closes: {} },
+    ];
+    const idx = {
+      "2026-11-20": { masi: 16650, msi20: 1249 },
+      "2026-11-23": { masi: 99999, msi20: 1250 }, // recorded masi must win
+      "2026-11-24": { masi: 1, msi20: 1 },
+    };
+    const r = fillIndexGaps(rows, idx);
+    expect(r.filled).toEqual(["2026-11-20", "2026-11-23"]);
+    expect(r.rows[0]).toMatchObject({ masi: 16650, msi20: 1249 });
+    expect(r.rows[1]).toMatchObject({ masi: 16700, msi20: 1250 });
+    expect(r.rows[2]).toBe(rows[2]); // untouched
   });
 
   it("previousWeekday skips weekends", () => {

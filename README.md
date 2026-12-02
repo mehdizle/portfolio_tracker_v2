@@ -197,6 +197,7 @@ src/
 scripts/concat.mjs         Concatenates the js/ UI files into the UI bundle.
 scripts/fetch-prices.mjs   CI price fetcher: TradingView -> prices.json + price-history.json
 scripts/fetch-logos.mjs    CI logo fetcher (weekly): TradingView CDN -> public/logos/CSEMA/*.svg
+scripts/tv-chart-history.mjs  full daily-close history via TradingView's chart websocket (backfill source)
 scripts/certs/             public intermediate CA cert the price job needs for the dividend-calendar site
 js/                        UI layer (rendering, forms, tabs). Delegates all
                            fee/tax/FIFO/forecast math to src/core via __core.
@@ -349,11 +350,13 @@ or more** dated rows before it can draw. Each row is dated by the **trading day*
 the prices belong to (TradingView's daily-bar time), not by when the job ran,
 so a late run can't mis-date or drop a close, and a run that lands during the
 next session doesn't record intraday prices as a close. Every run also
-**backfills** missed days: TradingView keeps the two previous daily bars, so a
-run fills any of the last three trading days that has no row (rows marked
-`backfilled: true`), without ever overwriting a recorded close. A day is lost
-only if no run happens for three trading days in a row; the Saturday run
-recovers Wednesday to Friday. GitHub pauses scheduled workflows after
+**backfills** missed days: each run compares the last ~4 weeks of real trading
+days against TradingView's **chart history** (`scripts/tv-chart-history.mjs`, an
+undocumented websocket feed, best-effort) and fills any day with no row or a
+missing MASI/MSI20 level (rows marked `backfilled: true`), never overwriting a
+recorded close. So the weekly Saturday run rebuilds any part of the week that
+delayed jobs missed. If the chart feed is unavailable, the scanner's two
+previous daily bars still cover the last three trading days. GitHub pauses scheduled workflows after
 ~60 days of no repo activity, so a very long absence can stop collection until
 the next push or manual run.
 
@@ -392,7 +395,8 @@ tv-fields.test.js            TradingView metric meaning/units on both paths: 52-
                              FCF red flag skipped for banks/insurers/REITs, dividend-calendar
                              issuer matching that ignores legal suffixes (SA, S.A., SCA...),
                              history rows dated by the trading day (late runs, weekends, in-session),
-                             backfill of missed days from the previous daily bars
+                             backfill of missed days + index gaps (previous bars / chart history)
+tv-chart-history.test.js     TradingView chart websocket protocol: message framing, ws frames, bars->closes
 onboarding.test.js           new-ticker (IPO) onboarding: record creation, trade-price stand-in
                              replaced by any real price, fill-only refresh, clearable stale
                              net-debt, data-completeness issue codes
