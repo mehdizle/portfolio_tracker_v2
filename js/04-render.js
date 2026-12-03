@@ -622,7 +622,7 @@ function renderDashIncomeOutlook() {
   let received = 0;
   const yrNow = TODAY.getFullYear();
   for (const t of TXNS) {
-    if (t.action === "DIV" && new Date(t.date).getFullYear() === yrNow)
+    if (divIsReceived(t) && new Date(t.date).getFullYear() === yrNow)
       received += computeRow(t, 0).net;
   }
   el.innerHTML =
