@@ -474,7 +474,8 @@ window.validatePending = async function (i) {
   if (isDiv) {
     if (o.exDate) t.exDate = o.exDate;
     if (o.eligBasis != null) t.eligBasis = o.eligBasis;
-    t.auto = true;
+    // Validated by the user => a normal (manual) dividend, not t.auto, so
+    // "Clear auto-added dividends" never deletes it.
   } else if (o.total != null) {
     // total from dialog; blank => proportional default (qty\u00D7price implied downstream)
     const raw = f.total;
@@ -681,6 +682,25 @@ document.getElementById("pendEditSel").onclick = () => {
   };
 };
 
+// Single source of the computeRow() input for a pending order, so every
+// pending fee/total estimate (Expected total, sell P&L, proceeds summary) uses
+// the same fields. `qty` optionally overrides the order qty (SELL capped to
+// the held qty).
+function pendingRowInput(o, qty) {
+  return {
+    action: o.action,
+    ticker: o.ticker,
+    qty: qty != null ? qty : o.qty,
+    price: o.price,
+    date: o.date,
+    pea: o.pea,
+    opcvm: o.opcvm,
+    total: o.total,
+    broker: o.broker,
+    ipo: o.ipo,
+  };
+}
+
 // Expected P&L for a pending SELL: net proceeds (at order price) \u2212 FIFO cost of shares sold.
 function pendingSellPnl(o) {
   if (o.action !== "SELL") return null;
@@ -691,16 +711,7 @@ function pendingSellPnl(o) {
   const qty = Math.min(o.qty, p.held); // can only sell what you hold
   const avg = p.avg; // FIFO avg cost/share (incl. buy fees)
   // Net proceeds at the order price (or manual total), applying sell fees + TPCVM (0 for PEA)
-  const r = computeRow(
-    {
-      action: "SELL",
-      qty: qty,
-      price: o.price,
-      pea: o.pea,
-      total: o.total,
-    },
-    avg,
-  );
+  const r = computeRow(pendingRowInput(o, qty), avg);
   const proceeds = r.net; // net cash received
   const cost = qty * avg;
   return { pnl: proceeds - cost, qty: qty, capped: o.qty > p.held };
@@ -1294,21 +1305,7 @@ function renderPending() {
                 ? "<td>" + money(o.total) + "</td>"
                 : '<td style="color:var(--muted)">\u2014</td>';
             }
-            const rr = computeRow(
-              {
-                action: o.action,
-                ticker: o.ticker,
-                qty: o.qty,
-                price: o.price,
-                date: o.date,
-                pea: o.pea,
-                opcvm: o.opcvm,
-                total: o.total,
-                broker: o.broker,
-                ipo: o.ipo,
-              },
-              pendingAvgCost(o),
-            );
+            const rr = computeRow(pendingRowInput(o), pendingAvgCost(o));
             const gross = o.price * o.qty;
             const expTot =
               o.action === "BUY"
@@ -1435,21 +1432,7 @@ function renderPending() {
       }
     }
     if (o.price != null && o.qty != null) {
-      const rr = computeRow(
-        {
-          action: o.action,
-          ticker: o.ticker,
-          qty: o.qty,
-          price: o.price,
-          date: o.date,
-          pea: o.pea,
-          opcvm: o.opcvm,
-          total: o.total,
-          broker: o.broker,
-          ipo: o.ipo,
-        },
-        pendingAvgCost(o),
-      );
+      const rr = computeRow(pendingRowInput(o), pendingAvgCost(o));
       const gross = o.price * o.qty;
       if (o.action === "BUY") {
         totBuy += gross + rr.fees;

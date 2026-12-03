@@ -239,59 +239,7 @@ function eShowTab(name) {
   });
 }
 
-// ===================== Per-month bills =====================
-// Current viewing month for the "This Month" tab. Defaults to the latest realized
-// month, else current calendar month.
-function eCurMonth() {
-  if (E_STATE.viewMonth && /^\d{4}-\d{2}$/.test(E_STATE.viewMonth))
-    return E_STATE.viewMonth;
-  const now = new Date();
-  return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
-}
-// Effective bills for a given month = defaults, with any per-month override applied.
-// Override shape: E_STATE.monthBills[month] = { [billIndex]: {off?, amt?, by?, note?} }
-function eMonthBills(month) {
-  const ov = (E_STATE.monthBills || {})[month] || {};
-  const out = [];
-  (E_STATE.bills || []).forEach((b, idx) => {
-    const o = ov[idx] || {};
-    if (o.off) return; // toggled off this month
-    const amt = o.amt != null && o.amt !== "" ? +o.amt || 0 : eBillAmt(b);
-    const by = o.by || b.by;
-    out.push({
-      name: b.name,
-      amt,
-      by,
-      cat: b.cat,
-      note: o.note || "",
-      _idx: idx,
-      _overridden: o.amt != null || o.by || o.off,
-    });
-  });
-  return out;
-}
-function eMonthHasOverride(month) {
-  const ov = (E_STATE.monthBills || {})[month];
-  if (!ov) return false;
-  return Object.keys(ov).length > 0;
-}
-function eSetMonthOverride(month, idx, patch) {
-  E_STATE.monthBills = E_STATE.monthBills || {};
-  E_STATE.monthBills[month] = E_STATE.monthBills[month] || {};
-  const cur = E_STATE.monthBills[month][idx] || {};
-  E_STATE.monthBills[month][idx] = { ...cur, ...patch };
-  // prune empty override objects
-  const o = E_STATE.monthBills[month][idx];
-  if (!o.off && (o.amt == null || o.amt === "") && !o.by && !o.note) {
-    delete E_STATE.monthBills[month][idx];
-  }
-  if (Object.keys(E_STATE.monthBills[month]).length === 0)
-    delete E_STATE.monthBills[month];
-}
-function eClearMonth(month) {
-  if (E_STATE.monthBills) delete E_STATE.monthBills[month];
-}
-
+// ===================== Month label =====================
 function eMonthLabel(m) {
   const mm = /^(\d{4})-(\d{2})$/.exec(m);
   if (!mm) return m;
@@ -310,13 +258,6 @@ function eMonthLabel(m) {
     "Dec",
   ];
   return names[+mm[2] - 1] + " " + mm[1];
-}
-
-function eRenderMonthNav() {
-  const box = document.getElementById("e_monthNav");
-  if (!box) return;
-  const cur = eCurMonth();
-  box.innerHTML = `<div style="font-size:15px;font-weight:800;color:var(--text)">${eMonthLabel(cur)}</div>`;
 }
 
 // Cards: how much each partner keeps this month (discretionary leftover = pool/2 each),
@@ -340,109 +281,6 @@ function eRenderKeepCards() {
     <div class="card"><div class="label">MD keeps</div><div class="value pos">${money(c.discMD, 0)}<span style="font-size:13px;color:var(--text2);font-weight:600"> MAD</span></div><div class="mini" style="margin-top:2px">after bills &amp; settle-up</div></div>
     <div class="card"><div class="label">BT keeps</div><div class="value pos">${money(c.discBT, 0)}<span style="font-size:13px;color:var(--text2);font-weight:600"> MAD</span></div><div class="mini" style="margin-top:2px">after bills &amp; settle-up</div></div>
     <div class="card"><div class="label">${settleLabel}</div><div class="value" style="color:${settleCol}">${money(amt, 0)}<span style="font-size:13px;color:var(--text2);font-weight:600"> MAD</span></div><div class="mini" style="margin-top:2px">to keep the 50/50 split even</div></div>`;
-}
-
-function eRenderMonthBills() {
-  const body = document.getElementById("e_mBillsBody");
-  if (!body) return;
-  const cur = eCurMonth();
-  const ov = (E_STATE.monthBills || {})[cur] || {};
-  const catOf = (k) => {
-    const c = E_BILL_CATS.find((x) => x.key === k);
-    return c ? c.label : k || "";
-  };
-  let rows = "";
-  (E_STATE.bills || []).forEach((b, idx) => {
-    const o = ov[idx] || {};
-    const off = !!o.off;
-    const amt = o.amt != null && o.amt !== "" ? +o.amt || 0 : eBillAmt(b);
-    const by = o.by || b.by;
-    const note = o.note || "";
-    const edited = (o.amt != null && o.amt !== "") || o.by;
-    rows += `<tr class="${off ? "mbill-off" : ""}">
-      <td style="text-align:center"><span class="sw ${off ? "" : "on"}" data-mtoggle="${idx}" role="switch" aria-checked="${off ? "false" : "true"}"><i></i></span></td>
-      <td>${escapeHtml(b.name)} ${edited ? '<span class="mini" style="color:var(--primary2)" data-tip="Changed for this month">\u270e</span>' : ""}<div class="mini" style="color:var(--muted)">${catOf(b.cat)}</div></td>
-      <td style="text-align:right;font-family:var(--mono)${off ? ";opacity:.4" : ""}">${money(amt, 0)}</td>
-      <td style="text-align:center"><span class="paypill ${by === "BT" ? "bt" : "md"}" data-mby="${idx}" data-tip="Click to switch payer">${by}</span></td>
-      <td><input class="mbill-note" value="${escapeHtml(note)}" placeholder="\u2014" data-mnote="${idx}"></td>
-    </tr>`;
-  });
-  body.innerHTML =
-    rows ||
-    '<tr><td colspan="5" class="mini" style="padding:14px;text-align:center">No bills yet \u2014 add them under Bills Setup.</td></tr>';
-
-  // totals for the month
-  const bills = eMonthBills(cur);
-  const tot = bills.reduce((a, b) => a + (+b.amt || 0), 0);
-  const paidMD = bills
-    .filter((b) => b.by === "MD")
-    .reduce((a, b) => a + (+b.amt || 0), 0);
-  const paidBT = bills
-    .filter((b) => b.by === "BT")
-    .reduce((a, b) => a + (+b.amt || 0), 0);
-  const totEl = document.getElementById("e_mBillsTot");
-  if (totEl) totEl.textContent = money(tot, 0);
-  const foot = document.getElementById("e_mBillsFoot");
-  if (foot)
-    foot.innerHTML =
-      `<span>Total shared <b class="mono">${money(tot, 0)}</b></span>` +
-      `<span>MD pays <b class="mono">${money(paidMD, 0)}</b></span>` +
-      `<span>BT pays <b class="mono">${money(paidBT, 0)}</b></span>` +
-      `<span>Each owes <b class="mono">${money(tot / 2, 0)}</b></span>`;
-
-  // reset link
-  const rw = document.getElementById("e_mResetWrap");
-  if (rw)
-    rw.innerHTML = eMonthHasOverride(cur)
-      ? `<button class="btn sec2" id="e_mReset" data-tip="Revert this month back to your default bills">\u21ba Reset ${eMonthLabel(cur)} to defaults</button>`
-      : `<span class="mini" style="color:var(--muted)">Using your default bills for ${eMonthLabel(cur)}.</span>`;
-
-  // wire handlers
-  body.querySelectorAll("[data-mtoggle]").forEach(
-    (el) =>
-      (el.onclick = () => {
-        const i = +el.dataset.mtoggle;
-        const isOn = el.classList.contains("on"); // currently on => user wants to turn it OFF
-        eSetMonthOverride(cur, i, { off: isOn });
-        eSave();
-        eRenderMonthTab();
-      }),
-  );
-  body.querySelectorAll("[data-mby]").forEach(
-    (el) =>
-      (el.onclick = () => {
-        const i = +el.dataset.mby;
-        const b = E_STATE.bills[i];
-        const o =
-          ((E_STATE.monthBills || {})[cur] && E_STATE.monthBills[cur][i]) || {};
-        const curBy = o.by || b.by;
-        eSetMonthOverride(cur, i, { by: curBy === "MD" ? "BT" : "MD" });
-        eSave();
-        eRenderMonthTab();
-      }),
-  );
-  body.querySelectorAll("[data-mnote]").forEach(
-    (el) =>
-      (el.onchange = () => {
-        const i = +el.dataset.mnote;
-        eSetMonthOverride(cur, i, { note: el.value });
-        eSave();
-        eRenderMonthBills();
-      }),
-  );
-  const rb = document.getElementById("e_mReset");
-  if (rb)
-    rb.onclick = () => {
-      eClearMonth(cur);
-      eSave();
-      eRenderMonthTab();
-    };
-}
-
-function eRenderMonthTab() {
-  eRenderMonthNav();
-  eRenderKeepCards();
-  eRenderMonthBills();
 }
 
 // Net monthly income: collapsible, collapsed by default.
@@ -510,13 +348,13 @@ function renderExpenses() {
   eRenderCarPlan();
   eRenderOtherPlan();
   eRenderLog();
-  // This-month tab
-  eRenderMonthTab();
+  // Keep cards (top of Bills Setup)
+  eRenderKeepCards();
   // restore last tab (default: This Month)
   const _ut = E_STATE.uiTab === "pots" ? "pots" : "setup"; // 'month' tab removed -> default to Monthly bills
   eShowTab(_ut);
 }
-// Seed targets / loan principal / month-override map on first run (all editable later).
+// Seed targets / loan principal / loan draws on first run (all editable later).
 function eSeedExpenseDefaults() {
   if (!E_STATE.potTargets) {
     E_STATE.potTargets = { mt: 0, car: 0, btOther: 0, toMd: 0 };
@@ -531,15 +369,6 @@ function eSeedExpenseDefaults() {
   }
   // Loan-draws panel starts collapsed each session (hidden by default).
   E_STATE._loanDrawsOpen = false;
-  // The "This Month" tab was removed \u2014 drop any stale per-month bill overrides so they
-  // can't shadow payer/amount edits made in Monthly bills. Settlement now derives
-  // straight from the default bills.
-  if (E_STATE.monthBills && Object.keys(E_STATE.monthBills).length) {
-    E_STATE.monthBills = {};
-  }
-  if (!E_STATE.monthBills) {
-    E_STATE.monthBills = {};
-  }
   eSave();
 }
 
@@ -655,7 +484,7 @@ function eRenderBills() {
     eRenderBillWarn();
     eRenderCatDonut();
     eRenderSettle();
-    eRenderMonthTab();
+    eRenderKeepCards();
     eRenderCarPlan();
   };
   body.querySelectorAll("input[data-bi],select[data-bi]").forEach((el) => {
@@ -2477,7 +2306,7 @@ function eRenderForward() {
         eSave();
         eRenderSettle();
         eRenderBuckets();
-        eRenderMonthTab();
+        eRenderKeepCards();
         if (typeof eApplyIncCollapsed === "function") eApplyIncCollapsed();
       }
     });
@@ -2499,7 +2328,7 @@ document.addEventListener("click", (ev) => {
     eRenderBillWarn();
     eRenderCatDonut();
     eRenderSettle();
-    eRenderMonthTab();
+    eRenderKeepCards();
   }
   if (t.id === "e_addYear") {
     if (!E_STATE) eLoad();
