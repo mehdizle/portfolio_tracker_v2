@@ -43,7 +43,7 @@ jobs:
           # install with no lockfile. None of those optional peers are used
           # here, so skipping strict peer resolution is safe. See deploy.yml
           # for the full note.
-          npm install --legacy-peer-deps
+          npm install --legacy-peer-deps --ignore-scripts
 
       - name: Run tests (financial core)
         run: npm test

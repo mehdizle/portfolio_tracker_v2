@@ -75,6 +75,9 @@ const BODY_HTML = realBodyHtml();
 
 function loadApp() {
   document.body.innerHTML = BODY_HTML;
+  // Production gets the real Highcharts from src/vendor-highcharts.js; jsdom
+  // doesn't need to draw charts, only for chart() calls not to throw.
+  globalThis.Highcharts = { chart: () => ({ reflow() {} }) };
   const src = buildBundleSource();
   // Indirect eval runs the bundle in global scope, mirroring how the real
   // <script> bundle executes against window/document/localStorage.

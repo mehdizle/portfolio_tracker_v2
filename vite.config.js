@@ -30,10 +30,21 @@ export default defineConfig({
     // single entry + modern browser target (ES2022) means native module preload
     // is fine without the polyfill. Keeps the CSP strong AND the app working.
     modulePreload: { polyfill: false },
+    // Highcharts (~600 kB) is its own chunk: the browser downloads it in
+    // parallel with the app code, and an app update no longer invalidates the
+    // cached copy. src/vendor-highcharts.js imports it statically, so it still
+    // runs before the UI bundle (which reads the Highcharts global).
+    chunkSizeWarningLimit: 800,
     rolldownOptions: {
       output: {
         entryFileNames: "assets/app.[hash].js",
+        chunkFileNames: "assets/[name].[hash].js",
         assetFileNames: "assets/[name].[hash][extname]",
+        codeSplitting: {
+          groups: [
+            { name: "highcharts", test: /node_modules[\\/]highcharts/ },
+          ],
+        },
       },
     },
   },

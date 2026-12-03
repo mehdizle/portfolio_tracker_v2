@@ -123,22 +123,8 @@ function escapeHtml(v) {
 // (tipRef / __TIP and the hover engine now live in the dedicated tooltip
 // module, which loads immediately after this file.)
 
-// ---------- Highcharts load guard (graceful offline degradation) ----------
-(function () {
-  if (typeof Highcharts === "undefined") {
-    // Charts need the Highcharts CDN (internet). Show a friendly note instead of blank boxes,
-    // and stub the API so render() never throws.
-    window.Highcharts = {
-      chart: function (id) {
-        const el = document.getElementById(id);
-        if (el)
-          el.innerHTML =
-            '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;text-align:center;padding:20px">\uD83D\uDCC8 Charts need an internet connection to load.<br>All tables & numbers work offline.</div>';
-        return { reflow: function () {} };
-      },
-    };
-  }
-})();
+// (Highcharts is bundled from npm and set on globalThis by
+// src/vendor-highcharts.js before this bundle runs, so it is always defined.)
 
 // ---------- Theme color accessor (single source of truth for charts) ----------
 // Reads a CSS design token (e.g. themeColor('primary')) so chart series colors

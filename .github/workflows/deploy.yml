@@ -57,7 +57,7 @@ jobs:
           # Using plain `npm install` (not `npm ci`) since there's no committed
           # lockfile right now; this also regenerates one every run, which the
           # next step commits back.
-          npm install --legacy-peer-deps
+          npm install --legacy-peer-deps --ignore-scripts
 
       - name: Commit refreshed lockfile (if changed)
         continue-on-error: true

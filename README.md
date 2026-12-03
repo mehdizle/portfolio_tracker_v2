@@ -161,7 +161,11 @@ The Dividends tab is the most feature-rich area.
   outlook (next 90 days / 12 months) and the Dividends-tab "Income · next 90d"
   share one computation: announced payments plus forecast fill-ins on shares
   eligible at the ex-date, including payments from the last 30 days that aren't
-  recorded yet, so they always agree.
+  recorded yet, so they always agree. Each recorded dividend counts once:
+  "Received" covers dividends dated today or earlier; a recorded one dated in
+  the future counts as expected, through its calendar entry, until its date.
+  A dividend you validate from Pending becomes a normal transaction (it is not
+  flagged "auto", so "Clear auto-added dividends" leaves it alone).
 
 ---
 
@@ -178,6 +182,7 @@ public/                    Static files copied verbatim to the site root by Vite
 src/
   main.js                  Vite entry: imports css, Highcharts, core-bridge, then the UI bundle.
   vendor-highcharts.js     Bundles Highcharts (+ more, accessibility) from npm; sets the global.
+                           Vite emits it as its own chunk (cached across app updates).
   core-bridge.js           Sets globalThis.__core BEFORE the UI bundle evaluates.
   core/                    *** PURE, TESTED CORE (ES modules, via __core) ***
     money.js               integer-cents rounding helpers
@@ -443,8 +448,10 @@ You do **not** need Node locally — GitHub Actions builds and tests everything.
 Dependencies are minimal: the app's only runtime npm dependency is **Highcharts**
 (bundled by Vite, so Dependabot tracks it); the rest is vanilla JS. Dev tooling: **Vite** (build) and **Vitest** (tests).
 
-- The CI install step runs `npm install --legacy-peer-deps` (which also works
-  around a current npm/arborist peer-resolution crash on Vite's optional peers)
+- The CI install step runs `npm install --legacy-peer-deps --ignore-scripts`
+  (`--legacy-peer-deps` works around a current npm/arborist peer-resolution
+  crash on Vite's optional peers; `--ignore-scripts` means dependency install
+  scripts never run in CI, and none of the dependencies needs one)
   and, if that regenerated `package-lock.json`, **commits the refreshed lockfile
   back to `main`**. So a version bump self-heals instead of failing the build.
   CI itself never depends on the committed lockfile being fresh — it regenerates

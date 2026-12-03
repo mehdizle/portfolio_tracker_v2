@@ -33,7 +33,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm install --legacy-peer-deps --ignore-scripts
 
       - name: ESLint (errors fail the build; warnings are allowed)
         run: npm run lint
