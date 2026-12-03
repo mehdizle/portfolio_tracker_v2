@@ -386,7 +386,8 @@ core.test.js                 money, fees, tax, FIFO scenarios
 reference.test.js            runs a backup through the core: consistency + totals snapshot
 consistency.test.js          cross-path number locks (rebalance == execution, projected == recorded)
 txn-roundtrip.test.js        transaction CSV export -> import preserves every field
-pending-roundtrip.test.js    pending -> transaction carries every field (incl. the IPO flag)
+pending-roundtrip.test.js    pending -> transaction carries every field (incl. the IPO flag); a validated
+                             pending dividend is a normal (not "auto") transaction
 master-import.test.js        TradingView/OPCVM import field coverage
 engine-improvements.test.js  FCF factor, growth blend, signal-outcome aggregation
 plan-apply.test.js           savings-pots recurring-cost recompute (live core)
@@ -471,7 +472,7 @@ Dependencies are minimal: the app's only runtime npm dependency is **Highcharts*
 
 ### Pinned versions
 
-- Highcharts **13.0.2** (`package.json` dependency, bundled by Vite; Dependabot
+- Highcharts **13.1.1** (`package.json` dependency, bundled by Vite; Dependabot
   updates it with the other npm packages, majors left for manual review)
 - Vite **8.x**, Vitest **5.x** (`package.json` devDependencies; exact versions
   move weekly via Dependabot)
