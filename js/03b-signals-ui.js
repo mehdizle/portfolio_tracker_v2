@@ -949,42 +949,15 @@ function renderTopHeadroom() {
   const wrap = document.getElementById("topHeadroomWrap");
   if (!wrap) return;
   const { pos } = runFIFO();
-  // Same basis as computeRebalance() (js/05-rebalance.js), so a sector's
-  // weight/room here matches the cap the Rebalance engine enforces: holdings
-  // (with pending BUY/SELL orders folded in when "Count my pending orders as
-  // already done" is on, valued at the live price, order price as fallback)
-  // as a share of the sleeve = holdings + "Cash to invest".
-  const byTk = {};
-  Object.values(pos).forEach((p) => {
-    const x = (byTk[p.ticker] = byTk[p.ticker] || { held: 0, value: 0 });
-    x.held += p.held || 0;
-    x.value += p.value || 0;
-  });
-  if ((document.getElementById("rbPending") || {}).checked) {
-    (Array.isArray(PENDING) ? PENDING : []).forEach((o) => {
-      if (o.action !== "BUY" && o.action !== "SELL") return;
-      if (o.price == null || o.qty == null || !(o.qty > 0)) return;
-      const m = M[o.ticker];
-      if (!m) return;
-      const px = m.price != null && m.price > 0 ? m.price : o.price;
-      const x = (byTk[o.ticker] = byTk[o.ticker] || { held: 0, value: 0 });
-      x.held =
-        o.action === "BUY" ? x.held + o.qty : Math.max(0, x.held - o.qty);
-      x.value = x.held * px;
-    });
-  }
+  // Current holdings only: weight = sector value / total current holdings
+  // value (no Rebalance "Cash to invest", no pending orders).
   const byCat = {};
-  Object.keys(byTk).forEach((tk) => {
-    const x = byTk[tk];
-    if (!(x.held > 0 && x.value > 0)) return;
-    const cat = (M[tk] && M[tk].cat) || "Uncategorized";
-    byCat[cat] = (byCat[cat] || 0) + x.value;
+  Object.values(pos).forEach((p) => {
+    if (!((p.held || 0) > 0 && (p.value || 0) > 0)) return;
+    const cat = (M[p.ticker] && M[p.ticker].cat) || "Uncategorized";
+    byCat[cat] = (byCat[cat] || 0) + p.value;
   });
-  const cashIn = Math.max(
-    0,
-    parseFloat((document.getElementById("rbCash") || {}).value) || 0,
-  );
-  const total = Object.values(byCat).reduce((a, b) => a + b, 0) + cashIn;
+  const total = Object.values(byCat).reduce((a, b) => a + b, 0);
   const data = Object.keys(byCat)
     .map((k) => ({ name: k, y: byCat[k] }))
     .sort((a, b) => b.y - a.y);
@@ -1051,7 +1024,7 @@ function renderTopHeadroom() {
       const roomTxt = over
         ? "+" + (d.w - d.cap).toFixed(0) + "% over"
         : d.room.toFixed(0) + "% room";
-      return `<div style="margin-bottom:7px" data-tip="${escapeHtml(d.name)}: ${d.w.toFixed(1)}% of holdings + cash to invest vs ${d.cap.toFixed(0)}% cap \u2014 ${over ? "over the cap by " + (d.w - d.cap).toFixed(1) + " pts" : d.room.toFixed(1) + " pts of headroom before the cap"}">
+      return `<div style="margin-bottom:7px" data-tip="${escapeHtml(d.name)}: ${d.w.toFixed(1)}% of current holdings vs ${d.cap.toFixed(0)}% cap \u2014 ${over ? "over the cap by " + (d.w - d.cap).toFixed(1) + " pts" : d.room.toFixed(1) + " pts of headroom before the cap"}">
       <div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;margin-bottom:2px">
         <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(d.name)}${capTag}</span>
         <span style="font-family:var(--mono);color:${col};flex:none">${d.w.toFixed(0)}% \u00B7 ${roomTxt}</span>
@@ -1065,7 +1038,7 @@ function renderTopHeadroom() {
   wrap.innerHTML = `<div class="sec" style="padding:12px 14px;margin:0;height:100%;display:flex;flex-direction:column">
     <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;gap:8px">
       <h3 style="margin:0;white-space:nowrap">\uD83D\uDCCA Sector Headroom</h3>
-      <span class="mini" style="color:var(--text2);cursor:help" data-tip="Each bar shows a sector's share of your holdings plus the Rebalance tab's Cash to invest (and pending orders, if that Rebalance option is on), against the concentration cap set there, on the same basis the Rebalance engine uses. Green = room to add \u00B7 amber = getting close (\u226580% of cap) \u00B7 red = over the cap. OPCVM funds use a separate, higher cap.">vs ${capPct.toFixed(0)}% \u00B7 OPCVM ${capOpcvm.toFixed(0)}% \u24D8</span>
+      <span class="mini" style="color:var(--text2);cursor:help" data-tip="Each bar shows a sector's share of your current holdings (excluding Cash to invest and pending orders), against the concentration cap set on the Rebalance tab. Green = room to add \u00B7 amber = getting close (\u226580% of cap) \u00B7 red = over the cap. OPCVM funds use a separate, higher cap.">vs ${capPct.toFixed(0)}% \u00B7 OPCVM ${capOpcvm.toFixed(0)}% \u24D8</span>
     </div>
     <div class="mini" style="margin-bottom:6px">${flag}</div>
     <div style="flex:1;min-height:0;overflow:auto">${hrRows}</div>

@@ -34,7 +34,7 @@ function pendingToTxn(o, dialog, ctx) {
   if (isDiv) {
     if (o.exDate) t.exDate = o.exDate;
     if (o.eligBasis != null) t.eligBasis = o.eligBasis;
-    t.auto = true;
+    // validated dividend = normal (manual) txn: no t.auto
   } else if (o.total != null && dialog.total != null) {
     t.total = dialog.total;
   }
@@ -179,7 +179,7 @@ describe("pending -> transaction preserves every field", () => {
     expect(t.broker).toBe("saham"); // stock fallback
   });
 
-  it("DIV: exDate/eligBasis/auto carried; auto forced true", () => {
+  it("DIV: exDate/eligBasis carried; not flagged auto", () => {
     const o = {
       date: "2026-06-20",
       ticker: "ATW",
@@ -195,7 +195,7 @@ describe("pending -> transaction preserves every field", () => {
     const t = pendingToTxn(o, { date: "2026-06-22", qty: 10, price: 22 }, CTX);
     expect(t.exDate).toBe("2026-06-08");
     expect(t.eligBasis).toBe(10);
-    expect(t.auto).toBe(true);
+    expect(t.auto).toBeUndefined();
     expect(t.action).toBe("DIV");
   });
 
