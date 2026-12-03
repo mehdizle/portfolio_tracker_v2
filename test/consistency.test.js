@@ -11,8 +11,6 @@ import {
   brokerStockFees,
   brokerFeeRate,
   brokerFixedFee,
-  feeRate,
-  fixedFee,
   vatRate,
 } from "../src/core/fees.js";
 import { dividendTax, divRate } from "../src/core/tax.js";
@@ -31,20 +29,27 @@ const CTX = {
   divtax: DIVTAX_DEFAULT,
 };
 
-// Replica of js/05-rebalance.js estBuyCost (the fee helpers are the SAME core
-// functions the UI's 01-core wrappers delegate to). The invariant we assert is
-// that this estimate equals the fee-inclusive cost the core charges at
-// execution (computeRow), so a rebalance suggestion can't cost a different
-// amount than the order it turns into.
-function estBuyCost(px, qty, brokerId) {
-  const vat = vatRate(FP_DEFAULT);
-  const bk = BROKER_DEFAULTS[brokerId || "attijari"];
-  if (bk) {
-    if (bk.feeType === "pea")
-      return px * qty + brokerStockFees(px * qty, bk, vat);
-    return px * qty * (1 + brokerFeeRate(bk, vat)) + brokerFixedFee(bk, vat);
-  }
-  return px * qty * (1 + feeRate(FP_DEFAULT, vat)) + fixedFee(FP_DEFAULT, vat);
+// js/05-rebalance.js prices an estimated buy as
+//   -computeRow({ action: "BUY", ticker, qty, price, pea, opcvm, broker, date }, 0).net
+// i.e. through the same core function that books the order at execution. The
+// helper below builds that exact row (the app's _rbEstRow/estBuyCost) so the
+// test exercises the real estimate path; the date is fixed for determinism.
+function estBuyCost(tk, px, qty, acct) {
+  const r = computeRow(
+    {
+      date: "2026-01-15",
+      action: "BUY",
+      ticker: tk,
+      qty,
+      price: px,
+      pea: !!acct.pea,
+      opcvm: !!acct.opcvm,
+      broker: acct.broker,
+    },
+    0,
+    CTX,
+  );
+  return -r.net;
 }
 
 describe("rebalance cost estimate matches execution-time core cost", () => {
@@ -55,28 +60,57 @@ describe("rebalance cost estimate matches execution-time core cost", () => {
     { px: 1234.56, qty: 4, broker: "saham", pea: false },
   ];
   for (const c of cases) {
-    it(`BUY ${c.qty}x${c.px} via ${c.broker}: estBuyCost == gross+fees from computeRow`, () => {
-      const est = estBuyCost(c.px, c.qty, c.broker);
-      const r = computeRow(
+    it(`BUY ${c.qty}x${c.px} via ${c.broker}: estimate == gross+fees from core fee functions`, () => {
+      const est = estBuyCost("X", c.px, c.qty, c);
+      // Independent closed form from the core fee helpers (not computeRow).
+      const vat = vatRate(FP_DEFAULT);
+      const bk = BROKER_DEFAULTS[c.broker];
+      const gross = c.px * c.qty;
+      const expected =
+        bk.feeType === "pea"
+          ? gross + brokerStockFees(gross, bk, vat)
+          : gross * (1 + brokerFeeRate(bk, vat)) + brokerFixedFee(bk, vat);
+      // Compare at centime precision, which is what the app displays/stores.
+      expect(est).toBeCloseTo(expected, 2);
+    });
+  }
+
+  // Fund (OPCVM) buys take the fund fee path in computeRow, not the stock one.
+  const fundCases = [
+    { px: 1520.37, qty: 2.5, broker: "attijari", pea: true },
+    { px: 250, qty: 12, broker: "saham", pea: false },
+  ];
+  for (const c of fundCases) {
+    it(`fund BUY ${c.qty}x${c.px} (${c.pea ? "PEA" : "Regular"}, ${c.broker}): estimate == executed ledger cost`, () => {
+      const acct = { ...c, opcvm: true };
+      const est = estBuyCost("FUND", c.px, c.qty, acct);
+      const executed = computeRow(
         {
           date: "2026-01-15",
-          ticker: "X",
+          ticker: "FUND",
           action: "BUY",
           qty: c.qty,
           price: c.px,
           pea: c.pea,
           broker: c.broker,
-          opcvm: false,
+          opcvm: true,
         },
         0,
         CTX,
       );
-      // computeRow BUY net = -(gross + fees); cost = -net.
-      // estBuyCost is unrounded gross + (rounded) fees; compare at centime
-      // precision, which is what the app displays and stores.
-      expect(-r.net).toBeCloseTo(est, 2);
+      expect(est).toBeCloseTo(-executed.net, 2);
+      expect(executed.opcvm).toBe(true);
+      // Cash out is never below the gross amount.
+      expect(est).toBeGreaterThanOrEqual(c.px * c.qty - 0.005);
     });
   }
+
+  it("a fund buy is not priced like the same-size stock buy", () => {
+    const acct = { pea: true, broker: "attijari" };
+    const stock = estBuyCost("S", 1000, 10, acct);
+    const fund = estBuyCost("F", 1000, 10, { ...acct, opcvm: true });
+    expect(fund).not.toBeCloseTo(stock, 2);
+  });
 });
 
 describe("projected-dividend tax matches recorded-dividend tax (core)", () => {

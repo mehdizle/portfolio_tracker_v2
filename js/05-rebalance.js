@@ -10,7 +10,8 @@
 // repeated here and in the Sector-Headroom widget (03b-signals-ui.js). Each
 // consumer still applies its own clamp range + unit (fraction vs percent).
 const RB_CAP_DEFAULTS = { cap: 20, opcvm: 35 };
-// Account a NEW buy (a name not held yet) is estimated at and drafted to. Same
+// Account every Rebalance buy is estimated at and drafted to when the name has
+// no PEA lot (new, or held only in Regular). Same
 // default as the Pending form (PEA ticked, broker select defaults to Attijari
 // in populateBrokerSelects) and the Signals "draft selected" action.
 const RB_DEFAULT_ACCOUNT = { pea: true, broker: "attijari" };
@@ -352,12 +353,16 @@ function computeRebalance() {
     b.held += p.held;
     b.value += p.value;
     b.costSum += (p.avg != null ? p.avg : p.price) * p.held;
-    // Carry the account (PEA flag + broker) of the largest account-level lot:
-    // top-up buys of a held name are estimated at, and drafted to, that
-    // account. runFIFO exposes the broker per account.
-    if (p.broker && (b._brokerQty == null || p.held > b._brokerQty)) {
+    // Carry the broker of the largest PEA lot: every Rebalance buy (top-ups
+    // included) goes to a PEA account, so a top-up reuses the broker of the
+    // PEA lot. Names held only in Regular keep no broker and fall back to
+    // RB_DEFAULT_ACCOUNT. runFIFO exposes the broker per account.
+    if (
+      p.isPea &&
+      p.broker &&
+      (b._brokerQty == null || p.held > b._brokerQty)
+    ) {
       b.broker = p.broker;
-      b.pea = !!p.isPea;
       b._brokerQty = p.held;
     }
     if (p.held > 0)
@@ -386,7 +391,6 @@ function computeRebalance() {
       value: b.value,
       avg,
       broker: b.broker || null,
-      pea: !!b.pea,
       lots: b.lots,
       isFund: b.isFund,
       fv: mc ? mc._fv : fairValue(M[b.ticker] || {}),
@@ -406,14 +410,14 @@ function computeRebalance() {
   positions.forEach((p) => (posByTk2[p.ticker] = p));
 
   // ---- plan the trades ----
-  // Fee helpers price each trade through computeRow: buys at the HOLDING's
-  // main account when held (top-ups), else the default new-order account;
+  // Fee helpers price each trade through computeRow: buys always at a PEA
+  // account (the PEA lot's broker for a top-up, else RB_DEFAULT_ACCOUNT);
   // sells per account lot (fees + capital-gains tax). planTrades passes
   // (ticker, qty, price); we resolve the account from the position map.
   const _buyAcctOf = (tk) => {
     const pp = posByTk2[tk];
     return pp && pp.broker
-      ? { pea: !!pp.pea, broker: pp.broker }
+      ? { pea: true, broker: pp.broker }
       : RB_DEFAULT_ACCOUNT;
   };
   const helpers = {
@@ -1295,8 +1299,8 @@ function renderRebalance() {
 }
 // Tooltip builders (tipHead/tipRow/tipNote/tipRule) moved to js/01b-tooltip.js.
 
-// Account for a drafted buy: the one the plan row was costed at (held name's
-// main account, else RB_DEFAULT_ACCOUNT).
+// Account for a drafted buy: the one the plan row was costed at (always PEA:
+// the held name's PEA-lot broker, else RB_DEFAULT_ACCOUNT).
 function _rbDraftAcct(x) {
   return x && x.broker
     ? { pea: !!x.pea, broker: x.broker }
@@ -2075,10 +2079,35 @@ window.showCompanyDetail = function (tk) {
 // Escape closes the overlay. Capture phase + stopPropagation so a static modal
 // underneath (01c-ui-kit's Escape handler) isn't closed by the same keypress.
 function _cdOnKey(e) {
+  if (e.key === "Tab") return _cdTrapTab(e);
   if (e.key !== "Escape") return;
   e.preventDefault();
   e.stopPropagation();
   closeCompanyDetail();
+}
+// Keep Tab / Shift+Tab inside the dialog: wrap at either end, and pin focus
+// on the dialog itself when it has no focusable child (or focus has escaped).
+function _cdTrapTab(e) {
+  const ov = document.getElementById("compDetailOverlay");
+  const dlg = ov && ov.querySelector('[role="dialog"]');
+  if (!dlg) return;
+  const f = Array.from(
+    dlg.querySelectorAll(
+      'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.offsetParent !== null);
+  const act = document.activeElement;
+  let target = null;
+  if (!f.length) target = dlg;
+  else if (!dlg.contains(act) || act === dlg)
+    target = e.shiftKey ? f[f.length - 1] : f[0];
+  else if (e.shiftKey && act === f[0]) target = f[f.length - 1];
+  else if (!e.shiftKey && act === f[f.length - 1]) target = f[0];
+  if (!target) return;
+  e.preventDefault();
+  try {
+    target.focus({ preventScroll: true });
+  } catch (err) {}
 }
 window.closeCompanyDetail = function () {
   const ov = document.getElementById("compDetailOverlay");
