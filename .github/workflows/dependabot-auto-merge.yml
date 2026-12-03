@@ -19,12 +19,18 @@ name: Dependabot auto-merge
 # manual review, because an npm major can carry breaking changes to the build
 # that a green test suite won't necessarily catch.
 #
-# NOTE: this fires on Dependabot's PRs only. It never checks out or runs the
-# PR's code (pull_request_target runs with write scopes), it only reads check
-# results and merges.
+# NOTE: the job runs for Dependabot's PRs only. It never checks out or runs the
+# PR's code; it only reads check results and merges.
+#
+# Trigger: `pull_request`, not `pull_request_target`. GitHub blocks
+# pull_request_target by default in public repos since 2026-12-02 (runs fail
+# with startup_failure), and Dependabot's docs use pull_request: for a
+# Dependabot PR the explicit `permissions` below raise its token to write. A
+# fork's PR never gets a write token here, and the job only runs for
+# Dependabot anyway.
 on:
-  pull_request_target:
-  workflow_dispatch: {} # TEMP diagnostic
+  pull_request:
+    branches: [main]
 permissions:
   contents: write # needed to merge the PR
   pull-requests: write # needed to comment on the PR

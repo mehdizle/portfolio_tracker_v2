@@ -464,7 +464,9 @@ Dependencies are minimal: the app's only runtime npm dependency is **Highcharts*
   manual review). The job itself waits for the PR's `verify` and `lint` checks
   to pass on the PR's head commit and then merges; GitHub's own `--auto` merge
   isn't used because `main` has no required checks, so it would merge before
-  CI ran.
+  CI ran. It triggers on `pull_request` (the explicit `permissions` give a
+  Dependabot PR a write token): GitHub blocks `pull_request_target` by default
+  in public repos since 2026-12-02.
 
 ### Pinned versions
 
