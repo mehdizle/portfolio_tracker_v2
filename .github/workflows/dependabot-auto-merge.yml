@@ -35,6 +35,7 @@ permissions:
   contents: write # needed to merge the PR
   pull-requests: write # needed to comment on the PR
   checks: read # needed to read the PR's check results
+  actions: write # needed to dispatch deploy.yml after merging
 jobs:
   auto-merge:
     runs-on: ubuntu-24.04
@@ -78,6 +79,9 @@ jobs:
               # --match-head-commit: refuse if Dependabot pushed a new commit
               # after these checks ran (its own run of this job handles that).
               gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+              # A merge made with GITHUB_TOKEN doesn't trigger push workflows,
+              # so start the deploy explicitly (as fetch-logos.yml does).
+              gh workflow run deploy.yml --repo "$REPO" --ref main
               exit 0
             fi
             sleep 20
