@@ -466,7 +466,8 @@ Dependencies are minimal: the app's only runtime npm dependency is **Highcharts*
   isn't used because `main` has no required checks, so it would merge before
   CI ran. It triggers on `pull_request` (the explicit `permissions` give a
   Dependabot PR a write token): GitHub blocks `pull_request_target` by default
-  in public repos since 2026-12-02.
+  in public repos since 2026-12-02. After merging it dispatches `deploy.yml`,
+  because a merge made with the workflow's own token doesn't trigger it.
 
 ### Pinned versions
 
