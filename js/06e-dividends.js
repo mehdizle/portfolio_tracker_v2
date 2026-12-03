@@ -136,6 +136,28 @@ function divForecastEvents() {
     recorded,
   });
 }
+// Does a calendar entry (same ticker + amount, pay date within the match
+// window) stand for this recorded DIV? Mirror of divRecorded().
+function divHasCalendarEntry(t) {
+  const amt = +(+t.price).toFixed(4);
+  for (const d of DIVCAL) {
+    if (d.ticker !== t.ticker || !d.pay_date) continue;
+    if (+(+d.amount).toFixed(4) !== amt) continue;
+    if (daysBetween(t.date, d.pay_date) <= DIV_MATCH_WINDOW_DAYS) return true;
+  }
+  return false;
+}
+// Is this recorded DIV transaction already received? Each dividend must count
+// exactly once, either as received or as expected:
+//   - dated today or earlier: received (divExpectedEvents skips it, below);
+//   - dated in the future: a pending payment. Its calendar entry counts it as
+//     expected income, so it is NOT received yet. A future-dated DIV with no
+//     calendar entry would otherwise count nowhere, so it stays in received.
+function divIsReceived(t) {
+  if (t.action !== "DIV") return false;
+  if (daysUntil(t.date) <= 0) return true;
+  return !divHasCalendarEntry(t);
+}
 // SINGLE SOURCE for "expected dividend income" (Dividends-tab "Income \u00B7
 // next 90d" KPI, Dashboard "Upcoming Dividends" KPI and Income-outlook card):
 // announced calendar events PLUS all forecast fill-ins, on shares eligible at
@@ -151,7 +173,7 @@ function divExpectedEvents(fcAll) {
     if (du < -30) continue;
     const sh = eligibleSharesAtEx(d);
     if (sh <= 0) continue;
-    if (du < 0 && divRecorded(d)) continue;
+    if (du <= 0 && divRecorded(d)) continue; // already counted as received
     out.push({ d, sh, du, net: divNetFor(d, sh) });
   }
   return out;
@@ -234,7 +256,7 @@ function renderDivDashboard(pos) {
   let received = 0;
   const detRecv = [];
   for (const t of TXNS) {
-    if (t.action === "DIV" && new Date(t.date).getFullYear() === yr) {
+    if (divIsReceived(t) && new Date(t.date).getFullYear() === yr) {
       const r = computeRow(t, 0);
       received += r.net;
       detRecv.push({ ticker: t.ticker, date: t.date, amount: r.net });
