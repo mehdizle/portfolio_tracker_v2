@@ -22,7 +22,9 @@ name: Dependabot auto-merge
 # NOTE: this fires on Dependabot's PRs only. It never checks out or runs the
 # PR's code (pull_request_target runs with write scopes), it only reads check
 # results and merges.
-on: pull_request_target
+on:
+  pull_request_target:
+  workflow_dispatch: {} # TEMP diagnostic
 permissions:
   contents: write # needed to merge the PR
   pull-requests: write # needed to comment on the PR
