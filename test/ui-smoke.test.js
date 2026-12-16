@@ -73,11 +73,20 @@ function realBodyHtml() {
 
 const BODY_HTML = realBodyHtml();
 
+// Highcharts.chart(id, options) calls made by the app since the last loadApp().
+const HC_CALLS = [];
 function loadApp() {
   document.body.innerHTML = BODY_HTML;
   // Production gets the real Highcharts from src/vendor-highcharts.js; jsdom
-  // doesn't need to draw charts, only for chart() calls not to throw.
-  globalThis.Highcharts = { chart: () => ({ reflow() {} }) };
+  // doesn't need to draw charts, only for chart() calls not to throw (and we
+  // record them so tests can inspect the chart options).
+  HC_CALLS.length = 0;
+  globalThis.Highcharts = {
+    chart: (id, opts) => {
+      HC_CALLS.push([id, opts]);
+      return { reflow() {} };
+    },
+  };
   const src = buildBundleSource();
   // Indirect eval runs the bundle in global scope, mirroring how the real
   // <script> bundle executes against window/document/localStorage.
@@ -363,6 +372,26 @@ describe("UI smoke: boot resilience", () => {
       /Cash Available/.test(c.textContent),
     );
     expect(cash.querySelector(".value").textContent).toBe("6,425 MAD");
+  });
+  it("draws the value-history chart from stored snapshots", () => {
+    localStorage.setItem(
+      "casa_snapshots_v1",
+      JSON.stringify([
+        { date: "2026-12-01", value: 10000, lifetime: 100 },
+        { date: "2026-12-02", value: 10250, lifetime: 350 },
+      ]),
+    );
+    loadApp();
+    const hist = HC_CALLS.find((c) => c[0] === "historyChart");
+    expect(hist).toBeTruthy();
+    const opts = hist[1];
+    expect(opts.xAxis.type).toBe("datetime");
+    expect(opts.series[0].data).toEqual([
+      [Date.UTC(2026, 11, 1), 10000],
+      [Date.UTC(2026, 11, 2), 10250],
+    ]);
+    expect(opts.tooltip.useHTML).toBe(true);
+    expect(opts.yAxis.labels.formatter.call({ value: 10250 })).toBe("10,250");
   });
   // Lets pending promise callbacks (dialog results) run.
   const flush = () => new Promise((r) => setTimeout(r, 0));
