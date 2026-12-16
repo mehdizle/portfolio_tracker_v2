@@ -286,6 +286,84 @@ describe("UI smoke: boot resilience", () => {
     expect(cash).toBeTruthy();
     expect(cash.querySelector(".value").textContent).toBe("9,000 MAD");
   });
+  it("hero totals keep cash committed to a pending buy (IPO) in the total", () => {
+    localStorage.setItem(
+      "casa_portfolio_txns_v1",
+      JSON.stringify([
+        {
+          date: "2025-12-01",
+          ticker: "ATW",
+          action: "BUY",
+          qty: 10,
+          price: 500,
+          pea: false,
+          broker: "attijari",
+        },
+      ]),
+    );
+    localStorage.setItem(
+      "casa_master_v1",
+      JSON.stringify({
+        ATW: {
+          name: "Attijariwafa Bank",
+          cat: "Banking",
+          cycle: "Cyclical",
+          style: "Compounder",
+          price: 520,
+        },
+      }),
+    );
+    localStorage.setItem(
+      "casa_cash_v1",
+      JSON.stringify([
+        {
+          date: "2026-01-01",
+          type: "initial",
+          amount: 10000,
+          broker: "attijari",
+        },
+        {
+          date: "2026-01-02",
+          type: "withdrawal",
+          amount: 1000,
+          broker: "attijari",
+        },
+      ]),
+    );
+    localStorage.setItem(
+      "casa_pending_v1",
+      JSON.stringify([
+        {
+          date: "2026-01-03",
+          ticker: "WAT",
+          action: "BUY",
+          qty: 10,
+          price: 255,
+          pea: false,
+          broker: "attijari",
+          ipo: true,
+        },
+      ]),
+    );
+    loadApp();
+    const total = (label, sel) => {
+      const box = [...document.querySelectorAll("#dashHero .hero-total")].find(
+        (e) => e.textContent.includes(label),
+      );
+      return box && box.querySelector(sel).textContent.replace(/\s+/g, " ");
+    };
+    // 10 ATW x 520 = 5,200 held + 9,000 cash-before-pending = 14,200, whatever
+    // the pending order costs (it moves from cash to "pending", not out).
+    expect(total("Total Portfolio", ".v")).toMatch(/^14,200 MAD/);
+    expect(total("Total Portfolio", ".mini")).toMatch(
+      /incl\. cash .* \+ pending 2,575/,
+    );
+    // Cash Available still shows the reserved cost leaving the cash.
+    const cash = [...document.querySelectorAll("#kpiRow .card")].find((c) =>
+      /Cash Available/.test(c.textContent),
+    );
+    expect(cash.querySelector(".value").textContent).toBe("6,425 MAD");
+  });
   // Lets pending promise callbacks (dialog results) run.
   const flush = () => new Promise((r) => setTimeout(r, 0));
   const twoBuys = () => [
