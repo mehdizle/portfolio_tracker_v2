@@ -1,6 +1,6 @@
 {
  "_source": "tradingview:morocco + asfim:opcvm",
- "_fetched": "2026-12-16T07:29:49.795Z",
+ "_fetched": "2026-12-16T07:32:46.664Z",
  "_count": 87,
  "records": [
   {
@@ -1650,35 +1650,35 @@
   },
   {
    "ticker": "ATJ ACT",
-   "price": 848.07
+   "price": 830.86
   },
   {
    "ticker": "ATJ DIV",
-   "price": 1009.48
+   "price": 976.33
   },
   {
    "ticker": "ATJ MOU",
-   "price": 1220.61
+   "price": 1182.75
   },
   {
    "ticker": "ATJ VAL",
-   "price": 168.61
+   "price": 162.75
   },
   {
    "ticker": "FCP A",
-   "price": 697.55
+   "price": 675.95
   },
   {
    "ticker": "FCP B",
-   "price": 1207.75
+   "price": 1191.35
   },
   {
    "ticker": "FCP C",
-   "price": 145.7
+   "price": 141.93
   },
   {
    "ticker": "SG E",
-   "price": 226.27
+   "price": 222.29
   }
  ]
 }
