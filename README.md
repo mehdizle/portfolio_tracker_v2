@@ -209,6 +209,7 @@ scripts/concat.mjs         Concatenates the js/ UI files into the UI bundle.
 scripts/fetch-prices.mjs   CI price fetcher: TradingView -> prices.json + price-history.json
 scripts/fetch-logos.mjs    CI logo fetcher (weekly): TradingView CDN -> public/logos/CSEMA/*.svg
 scripts/tv-chart-history.mjs  full daily-close history via TradingView's chart websocket (backfill source)
+scripts/asfim-tables.mjs   reads ASFIM's published daily/weekly performance tables (.xlsx) for OPCVM NAVs
 scripts/certs/             public intermediate CA cert the price job needs for the dividend-calendar site
 js/                        UI layer (rendering, forms, tabs). Delegates all
                            fee/tax/FIFO/forecast math to src/core via __core.
@@ -249,7 +250,7 @@ js/                        UI layer (rendering, forms, tabs). Delegates all
                            calendar grid, multi-year forecast table
   06f-theme.js             light/dark theme tokens + #themeToggle (extracted from 06b-import)
   06g-opcvm-import.js      OPCVM performance-file import (native xlsx reader; extracted from 06b-import)
-  06h-fund-match.js        ASFIM fund-to-ISIN matching + live NAV (extracted from 06b-import)
+  06h-fund-match.js        ASFIM fund-to-ISIN matching + live NAV (extracted from 06b-import; ASFIM's API now needs a login, so it reports 'unavailable')
   06i-fee-panel.js         editable broker-fee + dividend-tax (TPCVM) panel (extracted from 06b-import)
   06j-positions-edit.js    positions edit: price/hide-closed/group-by-sector + window handlers (extracted from 06b-import)
   06k-price-import.js      TradingView paste + "Fetch latest" prices.json import (extracted from 06b-import)
@@ -309,6 +310,17 @@ the app open or paste anything.
    Actions tab. It runs `scripts/fetch-prices.mjs`, which POSTs to TradingView's
    public scanner — the same request the `tradingview-screener` library makes,
    no auth, no scraping, and no browser CORS wall because it runs in CI.
+   **OPCVM fund NAVs** come from ASFIM's published "Tableaux des performances"
+   (`scripts/asfim-tables.mjs`): the newest daily table (daily funds) and the
+   newest weekly table (every fund, priced on Fridays), matched by the ISINs in
+   `public/fund-isins.json`. They are the public downloads on asfim.ma, read
+   through its own `/api/fundshare.php` proxy; ASFIM's Fundshare API itself
+   needs a login since December 2026 (the app used to call it and silently kept
+   old prices for two weeks). If no fund NAV can be fetched, the run still
+   commits the stock data, then **turns red** so GitHub notifies you; if only
+   some funds are missing it logs a warning. The browser's "Match Funds"
+   search still points at the Fundshare API, so it shows an "unavailable"
+   message; track a new fund by adding its ISIN to `public/fund-isins.json`.
    Field choices are deliberate (and locked by `test/tv-fields.test.js`): the
    **52-week** low/high (`price_52_week_*`, not the all-time `Low.All`/`High.All`),
    **net** debt/EBITDA derived as `net_debt / ebitda` (the scanner's
@@ -403,6 +415,8 @@ portfolio-model.test.js      rebalance engine: volatility (weekly-fund spacing),
                              planning, DCA, cash-idle, tax-lot trim order,
                              skipped-reasons, projected-portfolio readout (incl. trim
                              proceeds left as cash)
+asfim-tables.test.js         OPCVM NAV tables: zip + xlsx reader, ISIN/VL parsing, newest-table and
+                             stale-NAV rules
 backup-crypto.test.js        encrypted-backup round-trip, wrong-password, tamper, 600k
                              iterations, old 250k backups still restore, bounded count
 ipo-fees.test.js             IPO subscription fees match real statements to the centime (LPH, NRJ),

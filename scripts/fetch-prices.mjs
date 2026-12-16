@@ -1,7 +1,8 @@
 // fetch-prices.mjs - fetch latest Casablanca (CSE) prices + fundamentals from
 // TradingView's public scanner endpoint and write public/prices.json, and
 // append a daily row (stock closes + MASI/MSI20 index levels + OPCVM fund NAVs
-// from ASFIM) to public/price-history.json for the value-over-time curve.
+// from ASFIM's published tables) to public/price-history.json for the
+// value-over-time curve.
 //
 // Runs in GitHub Actions (Node >= 22), NOT in the browser: the browser can't
 // call TradingView directly (CORS), but a server/CI request has no such limit.
@@ -23,6 +24,11 @@ import { writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchDailyHistory } from "./tv-chart-history.mjs";
+import {
+  navsFromTables,
+  parsePerformanceXlsx,
+  pickLatestTables,
+} from "./asfim-tables.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "public", "prices.json");
@@ -36,8 +42,8 @@ const HISTORY_MAX_ROWS = 820;
 
 // ---- OPCVM funds (ASFIM) ----
 // TradingView only lists exchange-traded equities, NOT OPCVM mutual funds, so
-// fund NAVs come from ASFIM's public API (fundshare.asfim.ma) instead - the
-// authoritative source (Moroccan fund-managers' association). We fetch each
+// fund NAVs come from ASFIM's published performance tables instead - the
+// authoritative source (Moroccan fund-managers' association). We read each
 // fund's latest NAV (`vl`) by its ISIN and merge it into the same daily history
 // row as the stock closes, so the value-over-time curve prices held funds too.
 //
@@ -45,7 +51,10 @@ const HISTORY_MAX_ROWS = 820;
 // is app-ticker -> ISIN; add a fund here to have its NAV tracked. NOTE: many
 // funds are WEEKLY-priced (periodicite HEBDOMADAIRE), so their NAV only changes
 // once a week - the app carries the last NAV forward between pricing days.
-const ASFIM_API = "https://fundshare.asfim.ma/api";
+// ASFIM's own Fundshare API (fundshare.asfim.ma/api) answers 401 since early
+// December 2026, so NAVs come from the public "Tableaux des performances" that
+// asfim.ma publishes and serves through its own proxy (see asfim-tables.mjs).
+const ASFIM_PROXY = "https://asfim.ma/api/fundshare.php";
 const FUND_ISINS_FILE = join(ROOT, "public", "fund-isins.json");
 
 // ---- Dividend calendar (Bourse de Casablanca) ----
@@ -339,50 +348,85 @@ async function fetchIndices() {
   return out;
 }
 
-// Fetch the latest NAV for each configured OPCVM fund from ASFIM, keyed by ISIN.
-// Returns { "ATJ ACT": 921.01, ... } (app-ticker -> latest NAV). Best-effort and
-// per-fund isolated: one fund failing (or ASFIM being down) never throws and
-// never blocks the stock closes - that fund is simply omitted from today's row,
-// and the app carries its previous NAV forward. Only NAVs dated within the last
-// few days are accepted, so a stale/dormant fund can't inject an old number.
+// GET one ASFIM proxy endpoint (counter list or table export). Throws on a
+// non-2xx answer so the caller can isolate the failure.
+async function asfimGet(params) {
+  const url = `${ASFIM_PROXY}?${new URLSearchParams(params)}`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: "*/*",
+      "User-Agent": "portfolio-tracker-v2 (github actions fund refresh)",
+    },
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${params.endpoint}`);
+  return res;
+}
+// Fetch the latest NAV for each configured OPCVM fund from ASFIM's published
+// performance tables: the newest daily table (daily funds) and the newest
+// weekly table (every fund, priced on Fridays). Returns
+// { "ATJ ACT": { vl: 830.86, date: "2026-12-14" }, ... }. Best-effort and
+// isolated: a failure never throws and never blocks the stock closes, a fund
+// that is missing is simply omitted (the app carries its previous NAV forward,
+// and main() raises a loud warning/failure so it can't go unnoticed). Only
+// NAVs dated within the last few days are accepted, so a stale/dormant fund
+// can't inject an old number.
 async function fetchFundNavs() {
-  const out = {};
   const MAX_STALE_DAYS = 10; // reject a "latest" NAV older than this
   const cutoff = new Date(Date.now() - MAX_STALE_DAYS * 86400000)
     .toISOString()
     .slice(0, 10);
-  const entries = Object.entries(loadFundIsins());
-  await Promise.all(
-    entries.map(async ([ticker, isin]) => {
+  const isins = loadFundIsins();
+  if (!Object.keys(isins).length) return {};
+  try {
+    const list = await (
+      await asfimGet({ endpoint: "counter", ordering: "-date", page_size: 20 })
+    ).json();
+    const latest = pickLatestTables(list && list.results);
+    const dates = [...new Set([latest.daily, latest.weekly].filter(Boolean))];
+    const tables = [];
+    for (const date of dates) {
       try {
-        // Latest performance row for this ISIN (ordering=-date, one item).
-        const url =
-          `${ASFIM_API}/performances/?opcvm__code_isin=${encodeURIComponent(isin)}` +
-          `&ordering=-date&page_size=1`;
-        const res = await fetch(url, {
-          headers: {
-            Accept: "application/json",
-            "User-Agent": "portfolio-tracker-v2 (github actions fund refresh)",
-          },
-        });
-        if (!res.ok) return;
-        const payload = await res.json();
-        const row = (payload.results || [])[0];
-        if (!row || !row.date || row.date < cutoff) return; // missing/stale
-        const vl = row.vl;
-        if (typeof vl === "number" && isFinite(vl) && vl > 0) {
-          // Keep the NAV WITH its own ASFIM date, so it's recorded on the real
-          // pricing day (weekly funds price ~once/week) rather than "today".
-          out[ticker] = { vl: Math.round(vl * 10000) / 10000, date: row.date };
+        const res = await asfimGet({ endpoint: "performances/export", date });
+        const bytes = Buffer.from(await res.arrayBuffer());
+        const table = parsePerformanceXlsx(bytes);
+        // The table must be the one we asked for (its title carries the date).
+        if (table && table.date === date) {
+          tables.push({ date, navs: table.navs });
+        } else {
+          console.warn(`fetch-prices: ASFIM table ${date} unreadable.`);
         }
-      } catch (_e) {
-        /* skip this fund; leave it to carry-forward */
+      } catch (e) {
+        console.warn(`fetch-prices: ASFIM ${date} failed -`, e && e.message);
       }
-    }),
-  );
-  return out;
+    }
+    return navsFromTables(tables, isins, cutoff);
+  } catch (e) {
+    console.warn("fetch-prices: ASFIM table list failed -", e && e.message);
+    return {};
+  }
 }
-
+// Loudly flag an OPCVM feed that stopped working. The fund NAVs used to freeze
+// silently for two weeks (the API started requiring authentication and every
+// request was swallowed as "carry the last NAV forward"). Returns the tickers
+// that got no fresh NAV this run; sets a failing exit code when NONE did, so
+// the workflow run goes red and GitHub notifies the owner.
+function reportFundFeed(fundNavs, configured) {
+  const missing = configured.filter((tk) => !(fundNavs && fundNavs[tk]));
+  if (configured.length && missing.length === configured.length) {
+    console.error(
+      "::error title=OPCVM NAVs not updated::No fund NAV could be fetched " +
+        "from ASFIM - fund prices are being carried forward from the last run.",
+    );
+    process.exitCode = 1;
+  } else if (missing.length) {
+    console.warn(
+      `::warning title=Some OPCVM NAVs missing::${missing.join(", ")} ` +
+        "got no fresh NAV from ASFIM this run (carried forward).",
+    );
+  }
+  return missing;
+}
 // Matching key for an issuer name: uppercase, accents stripped, whitespace
 // collapsed, and trailing legal-form suffixes (SA, S.A, S.A., SCA, SARL, SAS)
 // removed. The Bourse site renames issuers this way over time (e.g. "AFMA SA"
@@ -992,6 +1036,7 @@ async function main() {
     fetchFundNavs(),
     fetchDividends(),
   ]);
+  reportFundFeed(fundNavs, Object.keys(loadFundIsins()));
   const sess = sessionInfo(payload);
   // Full-depth backfill source (best-effort, see chartHistoryBackfill); the
   // scanner's own two previous bars still work if the chart feed is down.
