@@ -63,7 +63,9 @@ Live site: https://mehdizle.github.io/portfolio_tracker_v2/
   return axis so you can compare it against **MASI or MASI-20** (selectable). The
   curve is dense and gap-free regardless of when you last opened the app, and it
   needs no stored snapshots. Transactions stay local; only public prices live in
-  the repo.
+  the repo. The chart uses a real date axis, a green/red area that fades toward
+  the zero line, a dot on the latest point, a crosshair and a hover card (date,
+  portfolio and benchmark return), all colored from the theme.
 - **Target-weight rebalance engine** — a model-portfolio approach
   (`src/core/portfolio-model.js`, tested): each eligible name gets a target
   weight from its **attractiveness** (factor score × discount-to-fair-value ×
@@ -447,7 +449,8 @@ ui-smoke.test.js             loads the real concatenated UI bundle in jsdom: boo
                              and skips trades dated before it; Enter on a focused Cancel
                              cancels, move-to-Pending keeps IPO/order-id, bulk Validate
                              opens one fill dialog at a time; the hero's Total Portfolio keeps
-                             cash reserved for a pending (IPO) buy in the total
+                             cash reserved for a pending (IPO) buy in the total; the value
+                             history chart draws from snapshot data
 ```
 
 ---

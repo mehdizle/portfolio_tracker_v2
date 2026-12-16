@@ -509,6 +509,123 @@ function renderHistory() {
   renderHistorySnapshots();
 }
 
+// ---------- shared look for the value-over-time chart ----------
+// "#rrggbb" -> "rgba(r,g,b,a)" (theme colors are hex). Pure string work, so it
+// needs no Highcharts API at build time.
+function _rgba(hex, a) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex).trim());
+  if (!m) return hex;
+  const n = parseInt(
+    m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1],
+    16,
+  );
+  return "rgba(" + [n >> 16, (n >> 8) & 255, n & 255, a].join(",") + ")";
+}
+// Vertical fade used under the line: strong at the line, almost clear at 0.
+function _histFade(color, lineAlpha, baseAlpha, lineAtTop) {
+  const a = lineAtTop ? [lineAlpha, baseAlpha] : [baseAlpha, lineAlpha];
+  return {
+    linearGradient: { x1: 0, y1: 0, x2: 0, y2: 1 },
+    stops: [
+      [0, _rgba(color, a[0])],
+      [1, _rgba(color, a[1])],
+    ],
+  };
+}
+// "YYYY-MM-DD" -> UTC timestamp (the chart uses a real time axis).
+function _histTs(iso) {
+  const p = String(iso).split("-");
+  return Date.UTC(+p[0], +p[1] - 1, +p[2]);
+}
+// Hover card: date header, then one row per series (colored dot, name, value).
+// signColors: color area-series values green/red by sign (the portfolio line).
+function _histTooltip(fmt, signColors) {
+  const posC = themeColor("success");
+  const negC = themeColor("error");
+  return {
+    shared: true,
+    useHTML: true,
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    shadow: false,
+    padding: 0,
+    formatter() {
+      const rows = this.points
+        .filter((p) => p.y != null)
+        .map((p) => {
+          const bySign = signColors && p.series.type === "area";
+          const col = bySign ? (p.y >= 0 ? posC : negC) : p.color;
+          return (
+            '<div style="display:flex;justify-content:space-between;' +
+            'align-items:center;gap:16px;margin-top:4px">' +
+            '<span style="color:var(--text2)">' +
+            '<span style="display:inline-block;width:8px;height:8px;' +
+            "border-radius:50%;margin-right:6px;background:" +
+            col +
+            '"></span>' +
+            escapeHtml(p.series.name) +
+            '</span><b style="color:' +
+            col +
+            '">' +
+            fmt(p.y) +
+            "</b></div>"
+          );
+        })
+        .join("");
+      return (
+        '<div style="background:var(--panel2);border:1px solid var(--border);' +
+        "border-radius:10px;padding:8px 12px;min-width:170px;font-size:12px;" +
+        'box-shadow:0 8px 22px rgba(0,0,0,.35)">' +
+        '<div style="color:var(--text);font-weight:700">' +
+        Highcharts.dateFormat("%a %e %b %Y", this.x) +
+        "</div>" +
+        rows +
+        "</div>"
+      );
+    },
+  };
+}
+// Options shared by the recomputed curve and the snapshot fallback.
+function historyChartBase() {
+  const tx2 = themeColor("text2");
+  const grid = themeColor("border");
+  return {
+    chart: {
+      backgroundColor: "transparent",
+      spacing: [10, 12, 6, 6],
+      style: { fontFamily: "inherit" },
+    },
+    title: { text: null },
+    credits: { enabled: false },
+    legend: {
+      align: "right",
+      verticalAlign: "top",
+      symbolRadius: 4,
+      itemStyle: { color: tx2, fontWeight: "500", fontSize: "12px" },
+      itemHoverStyle: { color: themeColor("text") },
+    },
+    xAxis: {
+      type: "datetime",
+      lineColor: grid,
+      tickColor: grid,
+      tickLength: 4,
+      crosshair: { width: 1, color: tx2, dashStyle: "ShortDot" },
+      labels: { style: { color: tx2, fontSize: "11px" } },
+      dateTimeLabelFormats: {
+        day: "%e %b",
+        week: "%e %b",
+        month: "%b %Y",
+        year: "%Y",
+      },
+    },
+    yAxis: {
+      title: { text: null },
+      gridLineColor: grid,
+      gridLineDashStyle: "Dot",
+      labels: { style: { color: tx2, fontSize: "11px" } },
+    },
+  };
+}
 // Recomputed curve: portfolio %-return vs the selected benchmark index, from
 // the local transaction ledger x the committed daily price history. Returns
 // true if it rendered, false if there was nothing to show (caller falls back).
@@ -656,22 +773,37 @@ function renderHistoryRecomputed() {
       " (auto-updated daily)";
 
   const tx2 = themeColor("text2");
+  // The latest point gets a dot so the eye lands on "where I am now".
+  const lastIx = valData.reduce((a, v, i) => (v != null ? i : a), -1);
+  const pfData = cats.map((d, i) => {
+    const pt = { x: _histTs(d), y: valData[i] };
+    if (i === lastIx)
+      pt.marker = {
+        enabled: true,
+        radius: 4.5,
+        fillColor: up ? posC : negC,
+        lineColor: themeColor("text"),
+        lineWidth: 2,
+      };
+    return pt;
+  });
   // Portfolio area: GREEN above 0%, RED below 0% (split at the zero line) via
-  // Highcharts zones at threshold 0.
+  // Highcharts zones at threshold 0, each fading toward the zero line.
   const series = [
     {
-      name: "Portfolio (lifetime return)",
+      name: "Portfolio",
       type: "area",
       threshold: 0,
-      lineWidth: 2,
+      lineWidth: 2.5,
+      marker: { enabled: false, states: { hover: { enabled: true } } },
       // Bridge the rare missing point (e.g. a bank holiday with no quote) so the
       // line stays continuous instead of breaking into segments.
       connectNulls: true,
       zones: [
-        { value: 0, color: negC, fillColor: "rgba(239,68,68,0.16)" },
-        { color: posC, fillColor: "rgba(34,197,94,0.16)" },
+        { value: 0, color: negC, fillColor: _histFade(negC, 0.4, 0.03, false) },
+        { color: posC, fillColor: _histFade(posC, 0.4, 0.03, true) },
       ],
-      data: valData,
+      data: pfData,
     },
   ];
   if (benchSel !== "none") {
@@ -681,27 +813,30 @@ function renderHistoryRecomputed() {
       color: themeColor("primary"),
       lineWidth: 1.5,
       dashStyle: "ShortDash",
+      marker: { enabled: false, states: { hover: { enabled: true } } },
       connectNulls: true, // bridge index gaps (holidays) so MASI line is unbroken
-      data: benchData,
+      data: cats.map((d, i) => [_histTs(d), benchData[i]]),
     });
   }
+  const base = historyChartBase();
   CH_history = Highcharts.chart("historyChart", {
-    chart: { backgroundColor: "transparent" },
-    title: { text: null },
-    credits: { enabled: false },
-    legend: { itemStyle: { color: tx2 } },
-    xAxis: {
-      categories: cats,
-      labels: { style: { color: tx2 } },
-      tickPixelInterval: 120,
-    },
+    ...base,
     yAxis: {
-      title: { text: null },
-      gridLineColor: "#2c3742",
-      plotLines: [{ value: 0, color: "#4a5568", width: 1, zIndex: 2 }],
-      labels: { style: { color: tx2 }, format: "{value:,.1f}%" },
+      ...base.yAxis,
+      plotLines: [
+        { value: 0, color: tx2, width: 1, dashStyle: "Dash", zIndex: 2 },
+      ],
+      labels: {
+        ...base.yAxis.labels,
+        formatter() {
+          return (this.value > 0 ? "+" : "") + this.value.toFixed(1) + "%";
+        },
+      },
     },
-    tooltip: { shared: true, valueDecimals: 2, valueSuffix: "%" },
+    tooltip: _histTooltip(
+      (v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "%",
+      true,
+    ),
     series,
   });
   return true;
@@ -724,33 +859,37 @@ function renderHistorySnapshots() {
       " \u2192 " +
       snaps[snaps.length - 1].date;
   }
-  const tx2 = themeColor("text2");
-  const cats = snaps.map((s) => s.date);
+  const base = historyChartBase();
+  const primary = themeColor("primary");
   CH_history = Highcharts.chart("historyChart", {
-    chart: { backgroundColor: "transparent" },
-    title: { text: null },
-    credits: { enabled: false },
-    legend: { itemStyle: { color: tx2 } },
-    xAxis: { categories: cats, labels: { style: { color: tx2 } } },
+    ...base,
     yAxis: {
-      title: { text: null },
-      gridLineColor: "#2c3742",
-      labels: { style: { color: tx2 }, format: "{value:,.0f}" },
+      ...base.yAxis,
+      labels: {
+        ...base.yAxis.labels,
+        formatter() {
+          return money(this.value, 0);
+        },
+      },
     },
-    tooltip: { shared: true, valueDecimals: 0, valueSuffix: " MAD" },
+    tooltip: _histTooltip((v) => money(v, 0) + " MAD", false),
     series: [
       {
         name: "Current Value",
         type: "area",
-        color: themeColor("primary"),
-        fillOpacity: 0.15,
-        data: snaps.map((s) => s.value),
+        color: primary,
+        fillColor: _histFade(primary, 0.35, 0.03, true),
+        lineWidth: 2.5,
+        marker: { enabled: false, states: { hover: { enabled: true } } },
+        data: snaps.map((s) => [_histTs(s.date), s.value]),
       },
       {
         name: "Lifetime Return",
         type: "line",
         color: themeColor("success"),
-        data: snaps.map((s) => s.lifetime),
+        lineWidth: 1.5,
+        marker: { enabled: false, states: { hover: { enabled: true } } },
+        data: snaps.map((s) => [_histTs(s.date), s.lifetime]),
       },
     ],
   });
