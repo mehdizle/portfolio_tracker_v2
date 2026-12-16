@@ -59,16 +59,26 @@
 
   let _selectedTicker = null; // which held fund a search result will bind to
 
-  // ---- ASFIM calls (best-effort; return [] / null on any failure) ----
+  // ---- ASFIM calls (best-effort) ----
+  // Since December 2026 ASFIM's Fundshare API answers 401 (it needs credentials
+  // this app doesn't have), so both calls usually fail. asfimSearch returns
+  // null when the service can't be reached (vs [] for "no match") so the screen
+  // can say so instead of claiming nothing was found. The daily workflow does
+  // not use this API anymore: it reads ASFIM's published tables (see
+  // scripts/asfim-tables.mjs) by the ISINs in public/fund-isins.json.
+  const ASFIM_DOWN =
+    "ASFIM's fund search is unavailable right now (it now requires a login). " +
+    "Your fund prices still update daily from ASFIM's published tables; to " +
+    "track a new fund, add its ISIN to public/fund-isins.json.";
   async function asfimSearch(q) {
     const url = ASFIM + "/opcvm/?search=" + encodeURIComponent(q);
     try {
       const res = await fetch(url, { headers: { Accept: "application/json" } });
-      if (!res.ok) return [];
+      if (!res.ok) return null;
       const data = await res.json();
       return (data.results || []).slice(0, 12);
     } catch (_e) {
-      return [];
+      return null;
     }
   }
   async function asfimLatestNav(isin) {
@@ -135,6 +145,13 @@
 
   // ---- render ASFIM search results as pickable rows ----
   function renderResults(rows) {
+    if (rows === null) {
+      resultsEl.innerHTML =
+        '<div class="mini" style="color:var(--warn)">' +
+        escapeHtml(ASFIM_DOWN) +
+        "</div>";
+      return;
+    }
     if (!rows.length) {
       resultsEl.innerHTML =
         '<div class="mini" style="color:var(--muted)">No ASFIM funds found. Try part of the fund name, or paste the ISIN.</div>';
@@ -235,7 +252,8 @@
           "\u2705 " + tk + " NAV " + r.vl + " (" + r.date + ") applied.";
         if (typeof render === "function") render();
       } else {
-        statusEl.textContent = "Could not fetch NAV for " + tk + ".";
+        statusEl.textContent =
+          "Could not fetch NAV for " + tk + ". " + ASFIM_DOWN;
       }
       nav.textContent = "NAV now";
       return;

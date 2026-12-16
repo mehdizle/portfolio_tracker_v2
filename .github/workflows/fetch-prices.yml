@@ -79,6 +79,11 @@ jobs:
           package-manager-cache: false
 
       - name: Fetch prices -> public/prices.json
+        id: fetch
+        # Don't stop here when the script reports a problem (for example no
+        # OPCVM NAV could be fetched): whatever WAS fetched still gets committed
+        # below, and the last step turns the run red so GitHub notifies you.
+        continue-on-error: true
         env:
           # www.casablanca-bourse.com (dividend calendar) serves its certificate
           # WITHOUT the Sectigo intermediate. Browsers fetch the missing piece
@@ -120,3 +125,8 @@ jobs:
           else
             echo "prices / price-history / dividends unchanged - nothing to commit / deploy"
           fi
+      - name: Fail the run if the fetch reported a problem
+        if: steps.fetch.outcome == 'failure'
+        run: |
+          echo "::error::The fetch step reported a problem (see its log). Data that could be fetched was still committed."
+          exit 1
