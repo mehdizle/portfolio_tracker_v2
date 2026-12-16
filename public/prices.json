@@ -1,6 +1,6 @@
 {
  "_source": "tradingview:morocco + asfim:opcvm",
- "_fetched": "2026-12-16T07:32:46.664Z",
+ "_fetched": "2026-12-16T08:40:53.296Z",
  "_count": 87,
  "records": [
   {
@@ -842,7 +842,7 @@
   {
    "ticker": "LBG",
    "price": 5019,
-   "company": "LABEL VIE GROUPE",
+   "company": "LabelVie Groupe",
    "tvSector": "Retail Trade",
    "netdebt": null
   },
