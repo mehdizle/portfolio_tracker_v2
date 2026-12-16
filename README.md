@@ -166,6 +166,11 @@ The Dividends tab is the most feature-rich area.
   the future counts as expected, through its calendar entry, until its date.
   A dividend you validate from Pending becomes a normal transaction (it is not
   flagged "auto", so "Clear auto-added dividends" leaves it alone).
+- **Dashboard hero totals** - "Total Portfolio" = held market value + cash
+  available + the cash reserved for **pending buy orders** (counted at their
+  fee-inclusive cost until they fill, so an IPO subscription doesn't vanish from
+  your total while its shares aren't held yet); "Total if sold" adds the same
+  reserved cash to net-if-sold. Cash Available still shows the reduced cash.
 
 ---
 
@@ -441,7 +446,8 @@ ui-smoke.test.js             loads the real concatenated UI bundle in jsdom: boo
                              checks the dashboard Cash Available adds an "initial" balance
                              and skips trades dated before it; Enter on a focused Cancel
                              cancels, move-to-Pending keeps IPO/order-id, bulk Validate
-                             opens one fill dialog at a time
+                             opens one fill dialog at a time; the hero's Total Portfolio keeps
+                             cash reserved for a pending (IPO) buy in the total
 ```
 
 ---

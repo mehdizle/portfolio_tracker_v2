@@ -434,8 +434,22 @@ function renderHero(t) {
           )
         : 0;
   } catch (_e) {}
-  const _totalInclCash = t.val + _cash;
-  const _totalIfSold = t.net + _cash;
+  // Pending BUY orders already left the cash figure above (their fee-inclusive
+  // cost is reserved) but aren't held yet, so without this the money committed
+  // to e.g. an IPO subscription would vanish from both totals. Counted at cost,
+  // for the same orders (dated today or earlier) that reduce the cash.
+  let _pend = 0;
+  try {
+    _pend =
+      typeof pendingBuyCost === "function"
+        ? pendingBuyCost(new Date().toISOString().slice(0, 10))
+        : 0;
+  } catch (_e) {}
+  const _totalInclCash = t.val + _cash + _pend;
+  const _totalIfSold = t.net + _cash + _pend;
+  const _pendRow = (label) =>
+    _pend > 0.005 ? tipRow(label, money(_pend, 0) + " MAD") : "";
+  const _pendMini = _pend > 0.005 ? " + pending " + money(_pend, 0) : "";
   // Both totals colored by the overall profit/loss verdict (lifetime return
   // sign) - consistent with the "in profit / in loss" text beside them.
   const verdictCls = cls(t.life);
@@ -478,9 +492,10 @@ function renderHero(t) {
       tipHead("Total Portfolio") +
         tipRow("Held market value", money(t.val, 0) + " MAD") +
         tipRow("+ Cash (all accounts)", money(_cash, 0) + " MAD") +
+        _pendRow("+ Pending buys (committed)") +
         tipRow("= Total Portfolio", money(_totalInclCash, 0) + " MAD") +
         tipNote(
-          "Everything you own right now at live prices, plus uninvested cash across every account. This is your gross net worth in the app, before any exit fees or tax.",
+          "Everything you own right now at live prices, plus uninvested cash across every account, plus the cash reserved for pending buy orders (counted at cost until they fill, so it doesn't disappear from your total). This is your gross net worth in the app, before any exit fees or tax.",
         ),
     ) +
     '"><div class="k">Total Portfolio</div><div class="v ' +
@@ -489,15 +504,17 @@ function renderHero(t) {
     money(_totalInclCash, 0) +
     ' <span class="u">MAD</span></div><div class="mini">incl. cash ' +
     money(_cash, 0) +
+    _pendMini +
     "</div></div>" +
     '<div class="hero-total nis-cell" style="cursor:help" data-tip="' +
     tipRef(
       tipHead("Total if sold") +
         tipRow("Net if sold (holdings)", money(t.net, 0) + " MAD") +
         tipRow("+ Cash (all accounts)", money(_cash, 0) + " MAD") +
+        _pendRow("+ Pending buys (committed)") +
         tipRow("= Total if sold", money(_totalIfSold, 0) + " MAD") +
         tipNote(
-          "What you would actually walk away with if you liquidated everything today: market value minus estimated broker commission and capital-gains tax on each holding, plus your cash.",
+          "What you would actually walk away with if you liquidated everything today: market value minus estimated broker commission and capital-gains tax on each holding, plus your cash and the cash reserved for pending buys (cancelling them returns it).",
         ),
     ) +
     '"><div class="k">Total if sold</div><div class="v ' +
