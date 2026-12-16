@@ -1,6 +1,6 @@
 {
  "_source": "tradingview:morocco + asfim:opcvm",
- "_fetched": "2026-12-15T21:39:27.422Z",
+ "_fetched": "2026-12-16T07:29:49.795Z",
  "_count": 87,
  "records": [
   {
@@ -96,7 +96,7 @@
   {
    "ticker": "AGM",
    "price": 6700,
-   "low": 6300,
+   "low": 6335,
    "high": 7330,
    "pe": 17.9972064037821,
    "pb": 8.992926459337209,
@@ -843,13 +843,14 @@
    "ticker": "LBG",
    "price": 5019,
    "company": "LABEL VIE GROUPE",
+   "tvSector": "Retail Trade",
    "netdebt": null
   },
   {
    "ticker": "LBV",
    "price": 3650,
    "low": 3522,
-   "high": 4700,
+   "high": 4698,
    "pe": 15.548012048218432,
    "pb": 2.8602324007000974,
    "peg": 0.6759530653192145,
@@ -1192,7 +1193,7 @@
    "ticker": "PRO",
    "price": 1414,
    "low": 1223,
-   "high": 1540,
+   "high": 1534,
    "pe": 34.947146765658864,
    "pb": 2.5128333098340176,
    "divy": 0.0212164073550212,
