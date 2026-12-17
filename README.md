@@ -450,7 +450,8 @@ ui-smoke.test.js             loads the real concatenated UI bundle in jsdom: boo
                              cancels, move-to-Pending keeps IPO/order-id, bulk Validate
                              opens one fill dialog at a time; the hero's Total Portfolio keeps
                              cash reserved for a pending (IPO) buy in the total; the value
-                             history chart draws from snapshot data
+                             history chart draws from snapshot data; the Expected Income by
+                             Month chart only has columns for months with dividends
 ```
 
 ---

@@ -359,8 +359,11 @@ function renderDivDashboard(pos) {
       dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0"),
     );
   }
-  const data = months.map((m) => +(byMonth[m] || 0).toFixed(2));
-  const labels = months.map((m) => {
+  // Only months that actually have expected income get a column (the same way
+  // the Dividends Received chart only lists months with a payment).
+  const incMonths = months.filter((m) => +(byMonth[m] || 0).toFixed(2) > 0);
+  const data = incMonths.map((m) => +(byMonth[m] || 0).toFixed(2));
+  const labels = incMonths.map((m) => {
     const [y, mo] = m.split("-");
     return (
       [
@@ -383,10 +386,14 @@ function renderDivDashboard(pos) {
   });
   const tx2 = themeColor("text2");
   const tx = themeColor("text");
-  const incMonths = months.slice();
   CH_divIncome = Highcharts.chart("divIncomeChart", {
     chart: { type: "column", backgroundColor: "transparent" },
-    title: { text: null },
+    title: incMonths.length
+      ? { text: null }
+      : {
+          text: "No upcoming dividends expected",
+          style: { color: tx2, fontSize: "13px" },
+        },
     credits: { enabled: false },
     legend: { enabled: false },
     xAxis: { categories: labels, labels: { style: { color: tx2 } } },
