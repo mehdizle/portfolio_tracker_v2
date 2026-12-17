@@ -393,6 +393,56 @@ describe("UI smoke: boot resilience", () => {
     expect(opts.tooltip.useHTML).toBe(true);
     expect(opts.yAxis.labels.formatter.call({ value: 10250 })).toBe("10,250");
   });
+  it("Expected Income by Month only has columns for months with dividends", () => {
+    const iso = (y, m, d) =>
+      y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+    const now = new Date();
+    // One announced dividend a couple of months out, on shares held long ago.
+    const pay = new Date(now.getFullYear(), now.getMonth() + 2, 15);
+    const ex = new Date(now.getFullYear(), now.getMonth() + 1, 10);
+    localStorage.setItem(
+      "casa_portfolio_txns_v1",
+      JSON.stringify([
+        {
+          date: "2020-01-02",
+          ticker: "ATW",
+          action: "BUY",
+          qty: 100,
+          price: 400,
+          pea: false,
+          broker: "attijari",
+        },
+      ]),
+    );
+    localStorage.setItem(
+      "casa_master_v1",
+      JSON.stringify({
+        ATW: { name: "Attijariwafa Bank", cat: "Banking", price: 520 },
+      }),
+    );
+    localStorage.setItem(
+      "casa_divcal_v1",
+      JSON.stringify([
+        {
+          ticker: "ATW",
+          issuer: "Attijariwafa Bank",
+          amount: 15,
+          ex_date: iso(ex.getFullYear(), ex.getMonth() + 1, ex.getDate()),
+          pay_date: iso(pay.getFullYear(), pay.getMonth() + 1, pay.getDate()),
+          div_type: "Ordinary",
+        },
+      ]),
+    );
+    loadApp();
+    const call = HC_CALLS.find((c) => c[0] === "divIncomeChart");
+    expect(call).toBeTruthy();
+    const opts = call[1];
+    const data = opts.series[0].data;
+    expect(data.length).toBeGreaterThan(0);
+    expect(data.length).toBeLessThan(12); // not one column per month
+    expect(data.every((v) => v > 0)).toBe(true);
+    expect(opts.xAxis.categories).toHaveLength(data.length);
+  });
   // Lets pending promise callbacks (dialog results) run.
   const flush = () => new Promise((r) => setTimeout(r, 0));
   const twoBuys = () => [
