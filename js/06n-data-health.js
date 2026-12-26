@@ -10,7 +10,10 @@
 //   - record without a market price -> all metrics applied
 //     (or still on the trade price a form put there as a stand-in)
 //   - complete record               -> FILL-ONLY: missing fields are filled,
-//                                      nothing existing is overwritten
+//                                      nothing existing is overwritten (a
+//                                      name that is just the ticker counts
+//                                      as missing)
+// The add forms also fill their Name box from the same file (fillNameFromFeed).
 // It runs once per page load for every ticker, and again for any ticker you
 // add during the session. Pure logic lives in src/core/master-schema.js
 // (onboardTvRec / fillTvGaps / stockDataIssues).
@@ -27,6 +30,7 @@ var _PRICES_DOC_P; // cached promise of prices.json (one fetch per page load)
 var _PRICES_DOC; // the resolved doc, once loaded (null if unavailable)
 var _ONBOARD_TRIED; // { ticker: true } once looked up against the doc
 var _LOGO_OK; // { logoKey: true | false } once probed; absent = unknown
+var _NAMES_FILLED; // true once this page load's master-wide name pass ran
 
 // Load prices.json once and share it (boot freshness stamp, onboarding, data
 // check). force=true refetches (used by the explicit "Fetch latest" path).
@@ -111,25 +115,79 @@ function onboardFromDoc(doc, tickers) {
     } else if (!_hasPrice(m) || m._seedPrice) {
       S.onboardTvRec(M, tk, rec); // full apply: no real market price yet
       res.filled.push(tk);
-    } else if (S.fillTvGaps(M, tk, rec) > 0) {
-      res.filled.push(tk);
+    } else {
+      // Fill-only. The name counts too: a listing whose first feed rows had
+      // no company was saved under its ticker, so pick the name up now.
+      const named = S.fillTvName(M, tk, rec);
+      if (S.fillTvGaps(M, tk, rec) > 0 || named) res.filled.push(tk);
     }
   }
   return res;
 }
 
+// Name pass over the whole master list: any stock record without a real name
+// (missing, or just the ticker) takes the company name from the price file.
+// Names you typed are kept. Returns the tickers that were named.
+function fillNamesFromDoc(doc) {
+  const out = [];
+  const recs = (doc && Array.isArray(doc.records) && doc.records) || [];
+  const S = __core.masterSchema;
+  for (const r of recs) {
+    const tk = _tvToMaster(r.ticker);
+    const m = tk && M[tk];
+    if (!m || m.cat === "OPCVM") continue;
+    if (S.fillTvName(M, tk, r)) out.push(tk);
+  }
+  return out;
+}
+
+// TradingView company name for a master ticker in the price file, or null.
+function feedCompanyName(doc, tk) {
+  const recs = (doc && Array.isArray(doc.records) && doc.records) || [];
+  for (const r of recs) {
+    if (_tvToMaster(r.ticker) !== tk) continue;
+    return typeof r.company === "string" && r.company.trim()
+      ? r.company.trim()
+      : null;
+  }
+  return null;
+}
+// Fill an add-form Name box from the price file for a ticker with no saved
+// name (e.g. a new IPO). Async when the file isn't loaded yet: it only writes
+// if the box is still empty and the form still shows the same ticker.
+function fillNameFromFeed(input, tk, currentTk) {
+  if (!input || !tk) return;
+  const put = (doc) => {
+    const nm = feedCompanyName(doc, tk);
+    if (nm && !input.value && currentTk() === tk) input.value = nm;
+  };
+  if (_PRICES_DOC) put(_PRICES_DOC);
+  else
+    loadPricesDoc()
+      .then(put)
+      .catch(() => {});
+}
+
 // Called from renderMissingMaster on every render: looks up any ticker of
 // yours not tried yet this session. Saves + re-renders only if data changed.
+// Also, once per page load, gives EVERY stock in the master list that has no
+// real name (missing, or just the ticker) its TradingView company name - not
+// only the tickers in your transactions/pending orders.
 function autoOnboardMissing() {
   _ONBOARD_TRIED = _ONBOARD_TRIED || {};
   const need = Object.keys(_userTickers()).filter((tk) => !_ONBOARD_TRIED[tk]);
-  if (!need.length) return;
+  const doNames = !_NAMES_FILLED;
+  if (!need.length && !doNames) return;
   need.forEach((tk) => (_ONBOARD_TRIED[tk] = true));
+  _NAMES_FILLED = true;
   loadPricesDoc()
     .then((doc) => {
       if (!doc) return;
-      const res = onboardFromDoc(doc, need);
-      if (res.created.length || res.filled.length) {
+      const res = need.length
+        ? onboardFromDoc(doc, need)
+        : { created: [], filled: [] };
+      const named = doNames ? fillNamesFromDoc(doc) : [];
+      if (res.created.length || res.filled.length || named.length) {
         safeSetItem("casa_master_v1", JSON.stringify(M));
         if (res.created.length && typeof toast === "function")
           toast(

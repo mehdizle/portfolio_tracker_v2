@@ -112,6 +112,8 @@ Live site: https://mehdizle.github.io/portfolio_tracker_v2/
   logo calls.
 - **Positions: group by sector + sector pie** — a Group/Ungroup toggle (sector
   header rows with per-sector totals) that persists, and a Dashboard sector pie.
+  Clicking a stock's ticker opens the full company detail (the same view as
+  clicking a name in the Signals tab).
 
 ---
 
@@ -168,6 +170,14 @@ The Dividends tab is the most feature-rich area.
   the future counts as expected, through its calendar entry, until its date.
   A dividend you validate from Pending becomes a normal transaction (it is not
   flagged "auto", so "Clear auto-added dividends" leaves it alone).
+- **Adding a calendar dividend goes to Pending** — the ticker **＋** link and
+  the **+ Add** button (Dividends tab and the Dashboard "Upcoming Dividends"
+  card) stage the dividend in **Pending**, one item per account holding shares
+  before the ex-date, with the ex-date and eligible shares kept. It becomes a
+  transaction when you validate it there once it's paid. A dividend already
+  recorded or pending is skipped and shows **⏳ pending** / **⏳ In Pending**.
+  With no eligible shares, the Pending form opens prefilled (action **DIV**)
+  so you can set the quantity. Editing a pending dividend keeps its ex-date.
 - **Dashboard hero totals** - "Total Portfolio" = held market value + cash
   available + the cash reserved for **pending buy orders** (counted at their
   fee-inclusive cost until they fill, so an IPO subscription doesn't vanish from
@@ -365,7 +375,14 @@ the app open or paste anything.
    and **no category** (TradingView's sectors don't map cleanly onto yours).
    A ticker with no market price, or still valued at the trade price the add
    form used as a stand-in, gets the full record. Complete tickers are only
-   **gap-filled**, so missing fields are added and nothing is overwritten. A
+   **gap-filled**, so missing fields are added and nothing is overwritten.
+   **Names fill themselves too:** on every page load, and whenever the feed or a
+   paste is applied, every stock in the master list with no real name (missing,
+   or just the ticker, e.g. a listing whose first feed rows had no company)
+   takes the TradingView company name. This covers all stocks, not only the
+   ones you trade, and a name you typed is never replaced. The add-transaction and add-pending forms also fill the
+   **Name** box from the same file when you type a ticker the app doesn't know
+   yet. A
    **Data check** box under the dashboard warning lists held stocks that are
    still incomplete: trade-price valuation, category/cycle/style not set, no
    52-week range or fundamentals yet, missing from today's feed, or no logo
@@ -439,7 +456,8 @@ tv-fields.test.js            TradingView metric meaning/units on both paths: 52-
                              dividend-calendar guards, logo SVGs rejected if not static artwork
 tv-chart-history.test.js     TradingView chart websocket protocol: message framing, ws frames, bars->closes
 onboarding.test.js           new-ticker (IPO) onboarding: record creation, trade-price stand-in
-                             replaced by any real price, fill-only refresh, clearable stale
+                             replaced by any real price, fill-only refresh, missing or ticker-only
+                             name filled from the company on every apply (typed names kept), clearable stale
                              net-debt, data-completeness issue codes
 ui-smoke.test.js             loads the real concatenated UI bundle in jsdom: boots without
                              throwing, publishes data-act handlers to window, survives

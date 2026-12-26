@@ -44,40 +44,63 @@ function rerenderPositions() {
   renderKPIs(t, arr);
 }
 
-window.addMissingDiv = function (ticker, payDate, amount, exDate) {
-  let added = 0;
+// Stage a calendar dividend in Pending: one item per account (Regular, PEA)
+// holding shares before the ex-date. It becomes a transaction only when you
+// validate it in the Pending tab (once the cash has arrived). An account that
+// already has the same dividend recorded or pending (ticker + amount + account,
+// pay date within the match window) is skipped. Returns { staged, eligible }.
+function stageDivPending(ticker, payDate, amount, exDate) {
+  const exd = exDate || payDate;
+  const amt = +(+amount).toFixed(4);
+  const same = (o, pea) =>
+    o.action === "DIV" &&
+    o.ticker === ticker &&
+    !!o.pea === pea &&
+    +(+o.price).toFixed(4) === amt &&
+    daysBetween(o.date, payDate) <= DIV_MATCH_WINDOW_DAYS;
+  let staged = 0,
+    eligible = 0;
   for (const pea of [false, true]) {
-    const sh = heldBefore(ticker, pea, exDate);
+    const sh = heldBefore(ticker, pea, exd);
     if (sh <= 1e-9) continue;
-    // dedupe: same ticker+amount+account within window
-    const amt = +(+amount).toFixed(4);
-    const dup = TXNS.some(
-      (t) =>
-        t.action === "DIV" &&
-        t.ticker === ticker &&
-        !!t.pea === pea &&
-        +(+t.price).toFixed(4) === amt &&
-        daysBetween(t.date, payDate) <= DIV_MATCH_WINDOW_DAYS,
-    );
-    if (dup) continue;
-    TXNS.push({
+    eligible++;
+    if (TXNS.some((t) => same(t, pea)) || PENDING.some((o) => same(o, pea)))
+      continue;
+    PENDING.push({
       date: payDate,
       ticker: ticker,
       action: "DIV",
       qty: +sh.toFixed(4),
-      price: amount,
+      price: +amount,
       pea: pea,
       broker: pea ? "attijari" : "saham",
-      auto: true,
-      exDate: exDate,
+      exDate: exd,
       eligBasis: sh,
     });
-    added++;
+    staged++;
   }
-  if (added) {
-    saveTxns(TXNS);
+  if (staged) {
+    savePending();
     render();
-  } else toast("Already recorded, or no eligible shares.", "warn");
+  }
+  return { staged, eligible };
+}
+function _divStagedToast(ticker, res) {
+  if (res.staged)
+    toast(
+      "Dividend for " +
+        ticker +
+        " added to Pending" +
+        (res.staged > 1 ? " (Regular + PEA)" : "") +
+        ". Validate it there once it's paid.",
+      "ok",
+    );
+  else if (res.eligible)
+    toast("This dividend is already recorded or pending.", "warn");
+  else toast("No eligible shares before the ex-date.", "warn");
+}
+window.addMissingDiv = function (ticker, payDate, amount, exDate) {
+  _divStagedToast(ticker, stageDivPending(ticker, payDate, amount, exDate));
 };
 
 let CH_wf = null;

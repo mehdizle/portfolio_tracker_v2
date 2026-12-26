@@ -791,11 +791,19 @@ function setKindBadge(badgeEl, tkVal, forceFund) {
         nf = document.getElementById("tFundName");
       if (nw) nw.style.display = ""; // always visible
       if (nf) {
-        if (known && known.name) {
-          if (tickerChanged || !nf.value) nf.value = known.name;
+        // A saved name equal to the ticker is a placeholder, not a real name.
+        const knownName =
+          known && known.name && known.name !== curTk ? known.name : "";
+        if (knownName) {
+          if (tickerChanged || !nf.value) nf.value = knownName;
         } else if (tickerChanged) {
+          // Unknown ticker (e.g. a new IPO): clear, then fill the TradingView
+          // company name from the daily price file if it has one.
           nf.value = "";
-        } // unknown ticker on a change \u2192 clear for manual entry
+          fillNameFromFeed(nf, curTk, () =>
+            (tk.value || "").trim().toUpperCase(),
+          );
+        }
       }
     }
     // --- Price: auto-populate today's / last-known price on a real ticker change (stocks & funds).
@@ -882,10 +890,15 @@ function setKindBadge(badgeEl, tkVal, forceFund) {
         nf = document.getElementById("pFundName");
       if (nw) nw.style.display = ""; // Name shown for stocks & funds
       if (nf) {
-        if (known && known.name) {
-          if (tickerChanged || !nf.value) nf.value = known.name;
+        const knownName =
+          known && known.name && known.name !== curTk ? known.name : "";
+        if (knownName) {
+          if (tickerChanged || !nf.value) nf.value = knownName;
         } else if (tickerChanged) {
           nf.value = "";
+          fillNameFromFeed(nf, curTk, () =>
+            (tk.value || "").trim().toUpperCase(),
+          );
         }
       }
     }

@@ -119,16 +119,14 @@ function divNetFor(d, shares) {
 // plus next-year projections. Real announced events and recorded DIV
 // transactions always take precedence (projectedCalendar skips those slots).
 function divForecastEvents() {
-  const recorded = TXNS.filter((t) => t.action === "DIV" && t.date).map(
-    (t) => {
-      const dt = new Date(t.date);
-      return {
-        ticker: t.ticker,
-        year: dt.getFullYear(),
-        month: dt.getMonth() + 1,
-      };
-    },
-  );
+  const recorded = TXNS.filter((t) => t.action === "DIV" && t.date).map((t) => {
+    const dt = new Date(t.date);
+    return {
+      ticker: t.ticker,
+      year: dt.getFullYear(),
+      month: dt.getMonth() + 1,
+    };
+  });
   const yr = TODAY.getFullYear();
   return __core.dividendForecast.projectedCalendar(DIVCAL, yr, {
     windowYears: 3,
@@ -633,6 +631,17 @@ function divRecorded(d) {
   }
   return false;
 }
+// Is this calendar dividend staged in Pending (same match rule as divRecorded)?
+function divPending(d) {
+  const amt = +(+d.amount).toFixed(4);
+  return (Array.isArray(PENDING) ? PENDING : []).some(
+    (o) =>
+      o.action === "DIV" &&
+      o.ticker === d.ticker &&
+      +(+o.price).toFixed(4) === amt &&
+      daysBetween(o.date, d.pay_date) <= DIV_MATCH_WINDOW_DAYS,
+  );
+}
 function divStatus(d) {
   const elig = eligibleSharesAtEx(d);
   if (elig <= 1e-9)
@@ -646,6 +655,13 @@ function divStatus(d) {
       t: "\u2705 Recorded",
       c: "var(--success)",
       title: "A matching dividend transaction exists",
+    };
+  if (divPending(d))
+    return {
+      t: "\u23F3 In Pending",
+      c: "var(--info)",
+      title:
+        "Staged in the Pending tab \u2014 validate it there once it's paid",
     };
   // eligible but not recorded \u2014 only meaningful once ex-date has passed
   if (daysUntil(d.ex_date || d.pay_date) > 0)
@@ -985,6 +1001,12 @@ function renderDividends(pos) {
               escapeHtml(d.ticker) +
               '</b> <span class="chip" style="background:rgba(38,208,124,.14);color:var(--success)" data-tip="Already recorded in Transactions">\u2713 recorded</span>'
             );
+          if (divPending(d))
+            return (
+              "<b>" +
+              escapeHtml(d.ticker) +
+              '</b> <span class="chip" style="color:var(--info);cursor:pointer" data-act="gotoTab" data-args="pending" data-tip="Staged in Pending \u2014 validate it there once it\'s paid">\u23F3 pending</span>'
+            );
           return (
             '<b><a href="#" data-act="prefillDividend" data-args="' +
             escapeHtml(d.ticker) +
@@ -994,7 +1016,7 @@ function renderDividends(pos) {
             escapeHtml(d.pay_date) +
             "," +
             escapeHtml(d.ex_date || "") +
-            '" style="color:var(--primary2);text-decoration:none" data-tip="Add this dividend to Transactions (prefilled)">' +
+            '" style="color:var(--primary2);text-decoration:none" data-tip="Add this dividend to Pending (validate it there once it\'s paid)">' +
             escapeHtml(d.ticker) +
             " \uFF0B</a></b>"
           );
@@ -1006,7 +1028,7 @@ function renderDividends(pos) {
         })()}</td>
       <td class="l" style="color:var(--text2)">${escapeHtml(d.issuer || "")}</td><td class="l"><span class="chip">${escapeHtml(d.div_type || "")}</span></td>
       ${amtCell}<td class="center">${held ? '<span class="tag-in">Yes</span>' : "\u2014"}</td>
-      <td class="center" data-tip="${st.title}" style="color:${st.c};white-space:nowrap">${st.t}${st.t === "\u26A0 Not recorded" ? ` <button class="chip" style="cursor:pointer;border:none;background:rgba(34,197,94,.15);color:var(--success)" data-act="addMissingDiv" data-args="${escapeHtml(d.ticker)},${escapeHtml(d.pay_date)},${d.amount},${escapeHtml(d.ex_date || d.pay_date)}">+ Add</button>` : ""}</td>
+      <td class="center" data-tip="${st.title}" style="color:${st.c};white-space:nowrap">${st.t}${st.t === "\u26A0 Not recorded" ? ` <button class="chip" style="cursor:pointer;border:none;background:rgba(34,197,94,.15);color:var(--success)" data-tip="Add to Pending (validate it there once it's paid)" data-act="addMissingDiv" data-args="${escapeHtml(d.ticker)},${escapeHtml(d.pay_date)},${d.amount},${escapeHtml(d.ex_date || d.pay_date)}">+ Add</button>` : ""}</td>
       <td class="center" style="color:${du < 0 ? "var(--muted)" : du < 14 ? "var(--warn)" : "var(--text2)"}">${du < 0 ? "past" : du + "d"}</td></tr>`;
       })
       .join("") ||

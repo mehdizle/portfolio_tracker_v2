@@ -6,6 +6,7 @@ import {
   applyTvRec,
   onboardTvRec,
   fillTvGaps,
+  fillTvName,
   stockDataIssues,
 } from "../src/core/master-schema.js";
 
@@ -67,6 +68,14 @@ describe("onboardTvRec", () => {
     expect(M.NRJ.name).toBe("Jet"); // the name you typed wins
   });
 
+  it("upgrades a ticker-only placeholder name once the feed has the company", () => {
+    // First feed rows of a new listing had no company -> saved as "NRJ".
+    const M = {};
+    onboardTvRec(M, "NRJ", { ticker: "NRJ", price: 171.55 });
+    expect(M.NRJ.name).toBe("NRJ");
+    onboardTvRec(M, "NRJ", IPO_REC);
+    expect(M.NRJ.name).toBe("JET ENERGY");
+  });
   it("keeps the stand-in flag when the feed record has no price", () => {
     const M = { NRJ: { price: 165, _seedPrice: true } };
     onboardTvRec(M, "NRJ", { ticker: "NRJ", pe: 12 });
@@ -122,6 +131,50 @@ describe("fillTvGaps (automatic, fill-only refresh)", () => {
 
   it("is a no-op for a missing record", () => {
     expect(fillTvGaps({}, "NOPE", { price: 1 })).toBe(0);
+  });
+});
+describe("fillTvName (company name for a record without a real name)", () => {
+  it("runs on every feed/paste apply, not only on onboarding", () => {
+    // e.g. WTC: a record made by a manual price edit (price, no name) or saved
+    // under its ticker, before the feed carried the company.
+    const M = {
+      WTC: { price: 274, cat: "Industrials" },
+      TQM: { name: "TQM", price: 1200 },
+      ATW: { name: "Attijariwafa", price: 600 },
+    };
+    applyTvRec(M, "WTC", { ticker: "WTC", price: 275, company: "Watec" });
+    applyTvRec(M, "TQM", {
+      ticker: "TQM",
+      price: 1210,
+      company: "Taqa Morocco",
+    });
+    applyTvRec(M, "ATW", {
+      ticker: "ATW",
+      price: 668,
+      company: "ATTIJARIWAFA BANK",
+    });
+    expect(M.WTC).toMatchObject({
+      name: "Watec",
+      cat: "Industrials",
+      price: 275,
+    });
+    expect(M.TQM.name).toBe("Taqa Morocco");
+    expect(M.ATW.name).toBe("Attijariwafa");
+  });
+  it("fills a missing or ticker-only name from the feed company", () => {
+    const M = { NRJ: { price: 170 }, LPH: { name: "lph", price: 330 } };
+    expect(fillTvName(M, "NRJ", IPO_REC)).toBe(true);
+    expect(M.NRJ.name).toBe("JET ENERGY");
+    expect(fillTvName(M, "LPH", { company: "Laprophan" })).toBe(true);
+    expect(M.LPH.name).toBe("Laprophan");
+  });
+  it("never replaces a name you typed, and ignores a record without a company", () => {
+    const M = { NRJ: { name: "Jet", price: 170 }, X: { name: "X" } };
+    expect(fillTvName(M, "NRJ", IPO_REC)).toBe(false);
+    expect(M.NRJ.name).toBe("Jet");
+    expect(fillTvName(M, "X", { price: 1 })).toBe(false);
+    expect(M.X.name).toBe("X");
+    expect(fillTvName({}, "NOPE", IPO_REC)).toBe(false);
   });
 });
 

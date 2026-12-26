@@ -152,11 +152,12 @@ document.getElementById("addPending").onclick = () => {
           cat: null, // uncategorized until the user sets it (data check flags it)
           cycle: null,
           style: null,
-          price: o.price || null,
+          // A dividend's "price" is the amount per share, never a share price.
+          price: o.action !== "DIV" && o.price ? o.price : null,
         };
         // Order price is a stand-in until the daily feed's market price
         // lands; the auto-onboarding replaces it (see 06n-data-health.js).
-        if (o.price) M[o.ticker]._seedPrice = true;
+        if (M[o.ticker].price != null) M[o.ticker]._seedPrice = true;
       } else M[o.ticker].name = _fn.trim();
       safeSetItem("casa_master_v1", JSON.stringify(M));
     }
@@ -178,6 +179,21 @@ document.getElementById("addPending").onclick = () => {
         (_pFracWarn ? _pFracWarn + " " : "") + "\u26a0\ufe0f " + _tf.msg;
     }
   }
+  // Dividend side data the form has no field for (ex-date, eligibility basis):
+  // kept from the item being edited, or taken from a calendar prefill.
+  if (o.action === "DIV") {
+    const src =
+      PEND_EDIT != null && PEND_EDIT.action === "DIV"
+        ? PEND_EDIT
+        : _pendFormDivMeta && _pendFormDivMeta.ticker === o.ticker
+          ? _pendFormDivMeta
+          : null;
+    if (src) {
+      if (src.exDate) o.exDate = src.exDate;
+      if (src.eligBasis != null) o.eligBasis = src.eligBasis;
+    }
+  }
+  _pendFormDivMeta = null;
   if (PEND_EDIT != null) {
     // Keep the existing order id when editing (don't renumber an order).
     const _pix = PENDING.indexOf(PEND_EDIT);
@@ -275,42 +291,50 @@ document.getElementById("cancelPendingEdit").onclick = () => {
   }
 };
 
+// Ex-date + eligibility basis for a dividend drafted into the Pending form
+// (the form has no field for them). Set by prefillDividend, used by the next
+// "Add order" of a DIV for the same ticker, then cleared.
+let _pendFormDivMeta = null;
+
 window.prefillDividend = function (tk, amount, payDate, exDate) {
-  // Prefill a DIV transaction in the Transactions Add form. Qty = eligible shares at ex-date.
-  // Leave any edit in progress first, so "Add" creates a new row instead of
-  // overwriting the transaction that was being edited.
-  if (EDIT_IX != null) document.getElementById("cancelEdit").click();
-  const elig = exDate
-    ? heldBefore(tk, false, exDate) + heldBefore(tk, true, exDate)
-    : 0;
-  // Stash ex-date + eligibility basis so addTxn stores them (form has no field).
-  _pendingDivMeta = exDate ? { exDate: exDate, eligBasis: elig } : null;
-  gotoTab("transactions");
+  // A dividend from the calendar goes to Pending, not straight to
+  // Transactions: you validate it there once it's actually paid. With
+  // eligible shares it is staged directly (one item per account); otherwise
+  // the Pending form is prefilled so you can set the quantity yourself.
+  const res = stageDivPending(tk, payDate, amount, exDate);
+  if (res.staged || res.eligible) {
+    _divStagedToast(tk, res);
+    gotoTab("pending");
+    return;
+  }
+  if (PEND_EDIT != null) document.getElementById("cancelPendingEdit").click();
+  _pendFormDivMeta = { ticker: tk, exDate: exDate || payDate, eligBasis: 0 };
+  gotoTab("pending");
   const g = (id) => document.getElementById(id);
-  if (g("tDate")) g("tDate").value = payDate;
-  if (g("tTicker")) g("tTicker").value = tk;
-  setKindBadge(document.getElementById("tKind"), tk);
-  if (g("tAction")) g("tAction").value = "DIV";
-  if (g("tQty")) g("tQty").value = elig || "";
-  if (g("tPrice")) g("tPrice").value = amount;
-  if (g("tTotal")) g("tTotal").value = "";
-  if (g("tPea")) g("tPea").checked = false;
-  if (typeof liveCalc === "function") liveCalc();
-  const hint = g("editHint");
+  if (g("pDate")) g("pDate").value = payDate;
+  if (g("pTicker")) {
+    g("pTicker").value = tk;
+    g("pTicker").dispatchEvent(new Event("input"));
+  }
+  setKindBadge(document.getElementById("pKind"), tk);
+  if (g("pAction")) g("pAction").value = "DIV";
+  if (g("pQty")) g("pQty").value = "";
+  if (g("pPrice")) g("pPrice").value = amount;
+  if (g("pTotal")) g("pTotal").value = "";
+  if (g("pPea")) g("pPea").checked = false;
+  const hint = g("pendHint");
   if (hint) {
     hint.style.color = "var(--info)";
     hint.textContent =
       "Drafting dividend for " +
       tk +
-      " \u2014 " +
-      (elig ? money(elig, elig % 1 ? 3 : 0) + " sh" : "set qty") +
       " @ " +
       money(amount) +
       "/sh on " +
       payDate +
-      ". Review & Add.";
+      " \u2014 no eligible shares found, set the quantity and Add.";
   }
-  if (g("tQty")) setTimeout(() => g("tQty").focus(), 60);
+  if (g("pQty")) setTimeout(() => g("pQty").focus(), 60);
 };
 
 window.prefillPending = function (tk) {

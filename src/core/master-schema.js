@@ -119,6 +119,9 @@ export function applyTvRec(M, tk, rec) {
   // A trade/order price the add forms used as a stand-in (_seedPrice) is
   // superseded by ANY real price - feed, paste or this record.
   if (isNum(rec.price)) delete target._seedPrice;
+  // A record with no real name (missing, or just the ticker) takes the
+  // TradingView company name whenever the record carries one.
+  fillTvName(M, tk, rec);
   return written;
 }
 
@@ -133,21 +136,38 @@ export function applyTvRec(M, tk, rec) {
  */
 export function onboardTvRec(M, tk, rec) {
   if (!tk || !rec) return false;
+  let created = false;
+  if (!M[tk]) {
+    M[tk] = { name: tk, cat: null, cycle: null, style: null };
+    created = true;
+  }
+  if (typeof rec.tvSector === "string" && rec.tvSector && !M[tk].tvSector)
+    M[tk].tvSector = rec.tvSector;
+  // Also fills a missing/ticker-only name, and clears a _seedPrice stand-in
+  // when rec has a price.
+  applyTvRec(M, tk, rec);
+  return created;
+}
+
+/**
+ * Give M[tk] the TradingView company name when it has no real name yet: the
+ * name is missing, or it is just the ticker (the placeholder onboardTvRec uses
+ * when a new listing's first feed rows carry no company). A name you typed is
+ * never replaced. Returns true if the name changed.
+ */
+export function fillTvName(M, tk, rec) {
+  const target = M[tk];
+  if (!target || !rec) return false;
   const company =
     typeof rec.company === "string" && rec.company.trim()
       ? rec.company.trim()
       : null;
-  let created = false;
-  if (!M[tk]) {
-    M[tk] = { name: company || tk, cat: null, cycle: null, style: null };
-    created = true;
-  } else if (!M[tk].name && company) {
-    M[tk].name = company;
-  }
-  if (typeof rec.tvSector === "string" && rec.tvSector && !M[tk].tvSector)
-    M[tk].tvSector = rec.tvSector;
-  applyTvRec(M, tk, rec); // also clears a _seedPrice stand-in when rec has a price
-  return created;
+  if (!company) return false;
+  const cur = typeof target.name === "string" ? target.name.trim() : "";
+  if (cur && cur.toUpperCase() !== String(tk).toUpperCase()) return false;
+  if (cur === company) return false;
+  target.name = company;
+  return true;
 }
 
 /**

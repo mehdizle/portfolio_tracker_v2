@@ -1070,6 +1070,24 @@ function posCells(p, showDivY) {
     }
     <td class="center"><span class="st-${p.status === "Closed" ? "closed" : "open"} nis-cell" style="cursor:help" data-tip="Position lifecycle: Open = still fully held, Partial = some shares sold, Closed = fully exited.">${p.status}</span></td>`;
 }
+// Ticker (with its badge on the main row) for a Positions row. For a stock
+// with master data, clicking it opens the full company detail, the same
+// overlay as clicking a name in the Signals tab. Funds keep a plain label.
+function posTickerLink(tk, withBadge) {
+  const label =
+    (withBadge ? tickerBadge(tk) : "") +
+    (withBadge
+      ? "<b>" + escapeHtml(tk) + "</b>"
+      : '<b style="font-weight:600">' + escapeHtml(tk) + "</b>");
+  if (!M[tk] || isOpcvm(tk)) return label;
+  return (
+    '<span style="cursor:pointer" data-tip="Click for full company details" data-act="showCompanyDetail" data-stop="true" data-args="' +
+    escapeHtml(tk) +
+    '">' +
+    label +
+    "</span>"
+  );
+}
 function posRow(p, showDivY) {
   const expandable = COMBINE_ACCT && p.children && p.children.length > 1;
   const rowId = expandable
@@ -1081,14 +1099,14 @@ function posRow(p, showDivY) {
       ? '<span style="display:inline-block;width:12px"></span> '
       : "";
   const parent = `<tr${expandable ? ' data-cmb="' + rowId + '"' : ""}>
-    <td class="l">${caret}${tickerBadge(p.ticker)}<b>${escapeHtml(p.ticker)}</b>${posChips(p)}</td>${posCells(p, showDivY)}</tr>`;
+    <td class="l">${caret}${posTickerLink(p.ticker, true)}${posChips(p)}</td>${posCells(p, showDivY)}</tr>`;
   if (!expandable) return parent;
   // Per-account child rows (hidden by default). Reuse posCells; give them a REG/PEA chip and indented ticker.
   const kids = p.children
     .map((c) => {
       const cc = { ...c, acctList: [c.isPea ? "PEA" : "Regular"] };
       return `<tr class="pos-child ${rowId}" style="display:none;background:rgba(139,92,246,.04)">
-      <td class="l" style="padding-left:26px;color:var(--text2)"><span style="opacity:.6">\u21b3</span> <b style="font-weight:600">${escapeHtml(c.ticker)}</b>${posChips(cc)}</td>${posCells(c, showDivY)}</tr>`;
+      <td class="l" style="padding-left:26px;color:var(--text2)"><span style="opacity:.6">\u21b3</span> ${posTickerLink(c.ticker, false)}${posChips(cc)}</td>${posCells(c, showDivY)}</tr>`;
     })
     .join("");
   return parent + kids;
@@ -1581,6 +1599,12 @@ function renderDashDivs(pos) {
             escapeHtml(d.ticker) +
             '</b> <span class="chip" style="background:rgba(38,208,124,.14);color:var(--success)" data-tip="Already recorded in Transactions">\u2713 recorded</span>'
           );
+        if (divPending(d))
+          return (
+            "<b>" +
+            escapeHtml(d.ticker) +
+            '</b> <span class="chip" style="color:var(--info);cursor:pointer" data-act="gotoTab" data-args="pending" data-tip="Staged in Pending \u2014 validate it there once it\'s paid">\u23F3 pending</span>'
+          );
         return (
           '<b><a href="#" data-act="prefillDividend" data-args="' +
           escapeHtml(d.ticker) +
@@ -1590,7 +1614,7 @@ function renderDashDivs(pos) {
           escapeHtml(d.pay_date) +
           "," +
           escapeHtml(d.ex_date || "") +
-          '" style="color:var(--primary2);text-decoration:none" data-tip="Add this dividend to Transactions (prefilled)">' +
+          '" style="color:var(--primary2);text-decoration:none" data-tip="Add this dividend to Pending (validate it there once it\'s paid)">' +
           escapeHtml(d.ticker) +
           " \uFF0B</a></b>"
         );
