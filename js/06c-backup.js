@@ -482,6 +482,12 @@ function loadPriceHistory() {
       try {
         renderHistory();
       } catch (_e) {}
+      // The Signal Scorecard grades calls from this history: redraw it if it
+      // was opened before the file arrived.
+      try {
+        const scv = document.getElementById("signalOutcomes");
+        if (scv && scv.classList.contains("active")) renderSignalOutcomes();
+      } catch (_e) {}
     })
     .catch(() => {
       PRICE_HISTORY = false;
@@ -515,10 +521,7 @@ function renderHistory() {
 function _rgba(hex, a) {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex).trim());
   if (!m) return hex;
-  const n = parseInt(
-    m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1],
-    16,
-  );
+  const n = parseInt(m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1], 16);
   return "rgba(" + [n >> 16, (n >> 8) & 255, n & 255, a].join(",") + ")";
 }
 // Vertical fade used under the line: strong at the line, almost clear at 0.

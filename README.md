@@ -50,6 +50,18 @@ Live site: https://mehdizle.github.io/portfolio_tracker_v2/
   (valuation, quality, growth-blend, FCF yield, dividend, timing, peer-relative)
   with per-sector fair-value anchors and buy/sell targets, plus signal-outcome
   tracking that scores past Buy/Hold/Sell calls vs a same-date benchmark.
+- **Signal Scorecard (rolling)** — grades every call on every call date, not
+  one start date: each call is judged on its own window, from the call date to
+  the horizon you pick after it (1 month, 3 months, 6 months or 1 year), against the
+  average name called the same day, with a hit rate per bucket and per ticker,
+  and an optional call-date range. Calls come from the trail this browser
+  records and, for dates before it starts, **estimated calls** rebuilt every 5th
+  trading day from the daily price history (`src/core/signal-scorecard.js`):
+  that day's close goes into today's metrics (P/E, P/B, PEG, EV/EBITDA and
+  yield rescaled to the old price, 52-week range rebuilt from the history) and
+  runs through the real engine. They use today's fundamentals, so they know
+  about earnings published later; the tab labels them and they can be switched
+  off. Settings persist in `casa_scorecard_opts_v1`.
 - **Automated daily prices (hands-off)** — a scheduled GitHub Action
   (`fetch-prices.yml` → `scripts/fetch-prices.mjs`) pulls Casablanca prices +
   fundamentals from TradingView's public scanner each weekday after close and
@@ -218,6 +230,8 @@ src/
     dividend-forecast.js   multi-year, slot-based dividend forecast
     value-history.js       recompute the value-over-time curve (ledger x price history)
     signal-math.js         signal-engine scoring primitives (soft/num/growth/fcfy)
+    signal-scorecard.js    Signal Scorecard: rolling forward-horizon grading, same-day
+                           benchmark, as-of metrics for estimated past calls
     portfolio-model.js     target-weight rebalance engine (vol, attractiveness,
                            capped weights + pins, trade planner, tax-lot trims,
                            skipped-reasons, portfolio readout)
@@ -251,7 +265,8 @@ js/                        UI layer (rendering, forms, tabs). Delegates all
   03-signals.js            valuation & signal engine (scores, fair value, targets)
   03b-signals-ui.js        Signals-tab presentation: factor tooltips, Top Buys /
                            Top Sector / Top Headroom widgets, renderSignals(),
-                           and the signal-outcome scorecard (snapshot + grade)
+                           and the Signal Scorecard (daily snapshot, estimated
+                           past calls, rolling-horizon grading UI)
   04-render.js             dashboard KPIs/hero, positions (group-by-sector,
                            badges), charts, sector pie, tax/concentration summary
   05-rebalance.js          rebalance engine UI (gathers candidates+vol, calls
@@ -432,6 +447,9 @@ sector-icon.test.js          every sector maps to a distinct, non-default icon
 market-session.test.js       CSE trading-phase boundary classification
 divcal-merge.test.js         calendar upsert: add / update / keep old years / Ord+Exc same date
 dividend-forecast.test.js    slots, level+trend, current-year gap-fill, lapsed payers, split flag, tax-net income
+signal-scorecard.test.js     rolling horizon grading (each call on its own window), same-day
+                             benchmark + hit rate, waiting/date filter, as-of metric rescaling
+                             for estimated calls, weekly thinning, per-ticker summary
 value-history.test.js        holdings/cost-basis-as-of-date, value curve, carry-forward,
                              lifetime-return line (== dashboard KPI), benchmark rebasing
 portfolio-model.test.js      rebalance engine: volatility (weekly-fund spacing),
@@ -563,12 +581,15 @@ and private-only:
   is now recomputed from the public daily price history, so it's redundant.
 - `casa_signal_hist_v1` — the signal-call trail: one row per tracked ticker per
   day (engine rating + that day's public price), up to ~20k rows / a few MB. It's
-  a computed cache of public data, reconstructable from the repo's daily price
-  history going forward, so it doesn't belong in a personal backup.
+  a computed cache of public data, so it doesn't belong in a personal backup.
 
 Both stay in `localStorage` on your device (so on-device charts and signal
 outcomes are unaffected); they're just not written into the export. On a fresh
-device, the value curve and signal outcomes rebuild from the repo price history.
+device, the value curve rebuilds from the repo price history. The recorded
+signal trail does not (only this browser knew what the engine said each day):
+it starts again from the first day you open the app, and until then the Signal
+Scorecard fills older dates with **estimated** calls rebuilt from the price
+history (see "Signal Scorecard" above).
 Restoring an **older** backup that still contains these keys simply repopulates
 the caches — nothing breaks across versions.
 **Restore replaces** your current data: app data the backup doesn't contain is

@@ -1714,11 +1714,12 @@
             &#x1F4C8; Signal Scorecard
           </div>
           <div class="mini" style="color: var(--text2); margin-bottom: 12px">
-            A report card for the signal engine: for every call at least 30 days
-            old, it compares the price then vs now and asks whether the rating
-            beat the average stock that started on the same day. This is a
-            backward-looking scorecard only &#x2014; it does not drive the
-            Rebalance tab, which uses today&#x2019;s live signals.
+            A report card for the signal engine: every call, on every call date,
+            is judged on its price move over the horizon you pick (1 month to 1
+            year) and compared with the average stock called the same day. Older
+            dates can use estimated calls rebuilt from the daily price history.
+            This is a backward-looking scorecard only &#x2014; it does not drive
+            the Rebalance tab, which uses today&#x2019;s live signals.
           </div>
           <div id="sigOutcomes"></div>
         </div>

@@ -1203,12 +1203,6 @@ function saveSigHist(arr) {
     if (safeSetItem(SIGHIST_LS, JSON.stringify(arr))) markSaved();
   } catch (e) {}
 }
-// Bucket a signal class into buy / neutral / sell for aggregate outcome stats.
-function _sigBucket(sigC) {
-  if (sigC === "b-buy") return "buy";
-  if (sigC === "b-sell" || sigC === "b-trim") return "sell";
-  return "neutral";
-}
 // Append one snapshot per ranked ticker, at most once per calendar day. A day
 // with an existing snapshot for a ticker is skipped (idempotent re-renders).
 function recordSignalSnapshot(rows) {
@@ -1260,396 +1254,432 @@ function snapshotSignalsNow() {
     console.error("sig snapshot (import)", e);
   }
 }
-// Build the outcome panel: for snapshots older than a horizon, compare the
-// signal-time price to the CURRENT price and aggregate return by signal bucket.
+// -- SIGNAL SCORECARD (rolling) --
+// Grades the engine's calls on a ROLLING forward horizon (pure math in
+// src/core/signal-scorecard.js): every call date counts, and each call is
+// judged on its own window, call date -> call date + horizon, against the
+// average name called the same day. Calls come from the trail this browser
+// recorded and, for dates before that trail starts, from ESTIMATES rebuilt
+// from the daily price history with today's fundamentals (labelled as such).
+const SC_OPTS_LS = "casa_scorecard_opts_v1";
+const SC_HORIZONS = [
+  { d: 30, t: "1 month" },
+  { d: 91, t: "3 months" },
+  { d: 182, t: "6 months" },
+  { d: 365, t: "1 year" },
+];
+function _scOpts() {
+  let o = {};
+  try {
+    o = JSON.parse(localStorage.getItem(SC_OPTS_LS) || "{}") || {};
+  } catch (_e) {
+    o = {};
+  }
+  const iso = (v) =>
+    typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+  return {
+    horizon: SC_HORIZONS.some((x) => x.d === o.horizon) ? o.horizon : 30,
+    from: iso(o.from),
+    to: iso(o.to),
+    estimates: o.estimates !== false,
+  };
+}
+// Scorecard controls (delegated: data-act="scSetOpt" data-on="change").
+window.scSetOpt = function (key, el) {
+  const o = _scOpts();
+  if (key === "horizon") o.horizon = +el.value;
+  else if (key === "from" || key === "to") o[key] = (el && el.value) || "";
+  else if (key === "estimates") o.estimates = !!(el && el.checked);
+  else if (key === "reset") {
+    o.from = "";
+    o.to = "";
+  }
+  safeSetItem(SC_OPTS_LS, JSON.stringify(o));
+  renderSignalOutcomes();
+};
+const _scIsFund = (tk) => !!(M[tk] && M[tk].cat === "OPCVM");
+const _scRealCall = (sig, label) =>
+  !!sig && !/DATA NEEDED/.test(String(label || ""));
+
+// Calls the browser recorded (the real trail), stocks only.
+function _scRecordedCalls() {
+  return loadSigHist()
+    .filter(
+      (h) =>
+        h &&
+        h.date &&
+        h.ticker &&
+        !_scIsFund(h.ticker) &&
+        _scRealCall(h.sig, h.label),
+    )
+    .map((h) => ({
+      date: h.date,
+      ticker: h.ticker,
+      sig: h.sig,
+      label: h.label,
+      score: h.score,
+      fv: h.fv,
+      source: "recorded",
+    }));
+}
+
+// Estimated past calls: for every 5th trading day before `before`, every
+// stock's metrics are set to that day's close (src/core/signal-scorecard.js
+// asOfMetrics) and run through the real engine. All stocks are swapped at
+// once so the sector peer medians are from the same day; a stock with no
+// close yet (not listed) is blanked so it isn't a peer. M is restored after.
+let _SC_EST = null; // { key, calls } - recomputed only when its inputs change
+function _scEstimatedCalls(idx, before) {
+  const SC = __core.signalScorecard;
+  const stocks = Object.keys(M).filter((tk) => {
+    const m = M[tk];
+    return (
+      m &&
+      m.cat !== "OPCVM" &&
+      typeof m.price === "number" &&
+      m.price > 0 &&
+      idx.byTk[tk]
+    );
+  });
+  const key =
+    idx.last +
+    "|" +
+    idx.dates.length +
+    "|" +
+    (before || "") +
+    "|" +
+    (typeof TXNS !== "undefined" ? TXNS.length : 0) +
+    "|" +
+    stocks
+      .map((tk) => {
+        const m = M[tk];
+        return [tk, m.cat, m.price, m.pe, m.pb, m.divy, m.eps, m.ev].join(":");
+      })
+      .join(",");
+  if (_SC_EST && _SC_EST.key === key) return _SC_EST.calls;
+  const orig = {};
+  stocks.forEach((tk) => (orig[tk] = M[tk]));
+  const calls = [];
+  try {
+    for (const d of SC.sampleDates(idx, 5, before)) {
+      const held = __core.valueHistory.holdingsAsOf(TXNS, d);
+      const live = [];
+      for (const tk of stocks) {
+        const p = SC.closeAt(idx, tk, d);
+        const mx = p
+          ? SC.asOfMetrics(orig[tk], p, SC.closeRange(idx, tk, d, 365, 60))
+          : null;
+        if (mx) {
+          M[tk] = mx;
+          live.push(tk);
+        } else M[tk] = { cat: orig[tk].cat };
+      }
+      for (const tk of live) {
+        const m = M[tk];
+        const sc = factorScores(m);
+        const sig = signal(m, sc, (held[tk] || 0) > 0);
+        if (!_scRealCall(sig && sig.c, sig && sig.t)) continue;
+        calls.push({
+          date: d,
+          ticker: tk,
+          sig: sig.c,
+          label: sig.t,
+          score: sc ? sc.score : null,
+          fv: fairValue(m),
+          source: "estimate",
+        });
+      }
+    }
+  } finally {
+    // Assigning back (never deleting) keeps M's key order unchanged.
+    stocks.forEach((tk) => (M[tk] = orig[tk]));
+  }
+  _SC_EST = { key, calls };
+  return calls;
+}
+
 function renderSignalOutcomes() {
   const host = document.getElementById("sigOutcomes");
   if (!host) return;
-  const hist = loadSigHist();
-  const today = new Date();
-  const horizonDays = 30; // only judge calls at least this old
-  // Prices now come from the DAILY REPO HISTORY (price-history.json) when
-  // available, so outcomes densify hands-off (no app-open needed) and the
-  // "price then" is the actual close on the call date, not whatever was cached
-  // in the browser trail. Falls back to the trail's stored price / live M price
-  // when history is absent. The trail is still the source of the signal LABEL
-  // per date (only the browser knows what the engine rated when).
-  const _ph = typeof getPriceHistory === "function" ? getPriceHistory() : null;
-  if (typeof loadPriceHistory === "function") {
-    try {
-      loadPriceHistory();
-    } catch (_e) {}
-  }
-  const _VH = typeof __core !== "undefined" ? __core.valueHistory : null;
-  // Current price: latest close from history, else live master price.
-  const curPrice = (tk) => {
-    if (_ph && _VH) {
-      const c = _VH.latestClose(_ph, tk);
-      if (c != null) return c;
-    }
-    return M[tk] && M[tk].price != null ? M[tk].price : null;
-  };
-  // Price on a call date: close on/before that date from history, else the
-  // price the trail recorded at call time.
-  const priceThen = (h) => {
-    if (_ph && _VH) {
-      const c = _VH.closeOnOrBefore(_ph, h.ticker, h.date);
-      if (c != null) return c;
-    }
-    return h.price != null ? h.price : null;
-  };
-  // OPCVM funds are excluded from the scorecard: the signal engine doesn't
-  // produce a fair-value / Buy-Sell call for funds (they're NAV-priced baskets),
-  // so grading them as "signal calls" is meaningless. Skip any ticker currently
-  // categorised OPCVM. (Historic fund snapshots in the trail are simply ignored.)
-  const _isFundTk = (tk) =>
-    typeof M !== "undefined" && M[tk] && M[tk].cat === "OPCVM";
-  // Keep, per ticker, the OLDEST snapshot that is at least `horizonDays` old,
-  // so each name is judged on its earliest qualifying call (longest track).
-  const byTk = {};
-  for (const h of hist) {
-    const ageD = (today - new Date(h.date)) / 86400000;
-    if (ageD < horizonDays) continue;
-    if (_isFundTk(h.ticker)) continue; // no funds on the scorecard
-    if (!byTk[h.ticker] || h.date < byTk[h.ticker].date) byTk[h.ticker] = h;
-  }
-  // \u2500\u2500 PER-DATE BENCHMARK \u2500\u2500
-  // The benchmark for a call made on date D is the AVERAGE price change, from D
-  // to now, of EVERY name snapshotted on D (regardless of its signal). Comparing
-  // a name's return to this "typical stock starting the same day" isolates
-  // whether the SIGNAL added value vs the market just drifting. Computed per
-  // start-date so a 60-day-old call is measured against a 60-day benchmark, not
-  // a 30-day one. Only names with a current price contribute.
-  const benchByDate = {}; // date -> { sum, n }
-  for (const s of hist) {
-    if (_isFundTk(s.ticker)) continue; // funds excluded from the benchmark too
-    const now0 = curPrice(s.ticker);
-    const then0 = priceThen(s);
-    if (now0 == null || !then0) continue;
-    const r0 = (now0 - then0) / then0;
-    benchByDate[s.date] = benchByDate[s.date] || { sum: 0, n: 0 };
-    benchByDate[s.date].sum += r0;
-    benchByDate[s.date].n += 1;
-  }
-  const benchFor = (dt) => {
-    const b = benchByDate[dt];
-    return b && b.n ? b.sum / b.n : null;
-  };
-  const rows = [];
-  const agg = {
-    buy: { n: 0, sum: 0, exSum: 0, exN: 0 },
-    neutral: { n: 0, sum: 0, exSum: 0, exN: 0 },
-    sell: { n: 0, sum: 0, exSum: 0, exN: 0 },
-  };
-  let allSum = 0,
-    allN = 0; // overall benchmark across judged names
-  for (const tk in byTk) {
-    const h = byTk[tk];
-    const now = curPrice(tk);
-    const then = priceThen(h); // close on the call date (repo history) or trail
-    if (now == null || !then) continue;
-    const ret = (now - then) / then; // price change since the call
-    const bench = benchFor(h.date); // typical name starting the same day
-    const excess = bench != null ? ret - bench : null; // signal value-add
-    const bucket = _sigBucket(h.sig);
-    agg[bucket].n++;
-    agg[bucket].sum += ret;
-    if (excess != null) {
-      agg[bucket].exSum += excess;
-      agg[bucket].exN++;
-    }
-    allSum += ret;
-    allN++;
-    rows.push({ tk, h, now, then, ret, bench, excess, bucket });
-  }
-  if (!rows.length) {
-    // Nothing is judgeable yet. Be specific about WHY: if signals have been
-    // recorded but none has reached the 30-day horizon, show the oldest call's
-    // age and the date the first outcome will appear - far more useful than a
-    // generic "come back later". If there are no recorded signals at all, say so.
-    let msg;
-    // Count only STOCK snapshots (funds are excluded from the scorecard), so
-    // the "X recorded / oldest N days" line matches what this panel can show.
-    const stockHist = hist.filter((h) => !_isFundTk(h.ticker));
-    if (stockHist.length) {
-      const oldest = stockHist.reduce(
-        (m, h) => (m == null || h.date < m ? h.date : m),
-        null,
-      );
-      const ageOldest = Math.floor((today - new Date(oldest)) / 86400000);
-      const readyOn = new Date(
-        new Date(oldest).getTime() + horizonDays * 86400000,
-      )
-        .toISOString()
-        .slice(0, 10);
-      msg =
-        "Signal-outcome tracking is on \u2014 <b>" +
-        stockHist.length +
-        "</b> stock signal snapshot(s) recorded, oldest <b>" +
-        ageOldest +
-        " day(s)</b> old. Calls are judged once they reach <b>" +
-        horizonDays +
-        " days</b>, so the first outcomes appear around <b>" +
-        readyOn +
-        "</b>. (Prices update automatically from the daily repo history \u2014 no need to keep the app open.)";
-    } else {
-      msg =
-        "Signal-outcome tracking is on. Open the Signals tab periodically so calls get recorded; once a call is at least " +
-        horizonDays +
-        " days old this panel scores how Buy / Hold / Sell calls performed since. (Prices update automatically from the daily repo history \u2014 no need to keep the app open.)";
+  const SC = typeof __core !== "undefined" ? __core.signalScorecard : null;
+  const ph = typeof getPriceHistory === "function" ? getPriceHistory() : null;
+  if (!ph || !SC) {
+    if (typeof loadPriceHistory === "function") {
+      try {
+        loadPriceHistory();
+      } catch (_e) {}
     }
     host.innerHTML =
-      '<div class="mini" style="color:var(--muted)">' + msg + "</div>";
+      '<div class="mini" style="color:var(--muted)">Loading the daily price history\u2026 (the scorecard needs it to grade calls).</div>';
     return;
   }
-  // Sort by EXCESS return (signal value-add) when available, else raw return.
-  rows.sort((a, b) => {
-    const ax = a.excess != null ? a.excess : a.ret;
-    const bx = b.excess != null ? b.excess : b.ret;
-    return bx - ax;
+  const opts = _scOpts();
+  const H = opts.horizon;
+  const hName = (SC_HORIZONS.find((x) => x.d === H) || {}).t || H + " days";
+  const idx = SC.indexHistory(ph);
+  const recorded = _scRecordedCalls();
+  const firstRec = recorded.reduce(
+    (m, c) => (m == null || c.date < m ? c.date : m),
+    null,
+  );
+  let est = [];
+  if (opts.estimates) {
+    try {
+      est = _scEstimatedCalls(idx, firstRec);
+    } catch (e) {
+      console.error("scorecard estimates", e);
+      est = [];
+    }
+  }
+  const calls = SC.thinCalls(est.concat(recorded), 7);
+  const res = SC.scoreCalls(calls, idx, {
+    horizonDays: H,
+    from: opts.from,
+    to: opts.to,
   });
-  const pctS = (x) => (x >= 0 ? "+" : "") + (x * 100).toFixed(1) + "%";
-  const cls = (x) => (x > 0.0001 ? "pos" : x < -0.0001 ? "neg" : "");
-  const avg = (b) => (b.n ? b.sum / b.n : null);
-  const exAvg = (b) => (b.exN ? b.exSum / b.exN : null);
-  const overallBench = allN ? allSum / allN : null;
-  // Days a call has been tracked (call date -> today), for the tooltips.
-  const ageOf = (dt) => Math.round((today - new Date(dt)) / 86400000);
-  // Local aliases to the shared tooltip builders (js/01b-tooltip.js). `note`
-  // keeps a scorecard-specific max-width, so it stays a local variant.
+  const per = SC.summarizeByTicker(res.judged);
+  const nEst = res.judged.filter((x) => x.source === "estimate").length;
+  const nRec = res.judged.length - nEst;
+
+  const pctS = (x) =>
+    x == null ? "\u2014" : (x >= 0 ? "+" : "") + (x * 100).toFixed(1) + "%";
+  const cls = (x) =>
+    x == null ? "" : x > 0.0001 ? "pos" : x < -0.0001 ? "neg" : "";
+  const hitS = (r) => (r == null ? "\u2014" : Math.round(r * 100) + "%");
   const tHead = _tipHead;
   const tRow = _tipRow;
   const tRule = _tipRule;
   const note = (t) =>
-    `<div class="mini" style="color:var(--text2);margin-top:6px;max-width:280px;white-space:normal">${t}</div>`;
+    `<div class="mini" style="color:var(--text2);margin-top:6px;max-width:300px;white-space:normal">${t}</div>`;
 
-  // \u2500\u2500 PER-CELL TOOLTIP BUILDERS (explain how each number is derived) \u2500\u2500
-  // "Call" cell: what was rated, when, and how old the call is now.
-  const tipCall = (x) =>
-    tHead("The call \u00B7 " + escapeHtml(x.tk)) +
-    tRow(
-      "Rated",
-      "<b>" + escapeHtml(x.h.label || x.h.sig || "\u2014") + "</b>",
-    ) +
-    tRow("On", escapeHtml(x.h.date)) +
-    tRow("Tracked for", ageOf(x.h.date) + " days") +
-    (x.h.score != null
-      ? tRow("Score that day", Math.round(x.h.score * 100) + "%")
+  // -- Controls --
+  const sel =
+    '<select data-act="scSetOpt" data-on="change" data-args="horizon,$el" style="padding:4px 6px">' +
+    SC_HORIZONS.map(
+      (x) =>
+        '<option value="' +
+        x.d +
+        '"' +
+        (x.d === H ? " selected" : "") +
+        ">" +
+        x.t +
+        "</option>",
+    ).join("") +
+    "</select>";
+  const dateIn = (k, v) =>
+    '<input type="date" value="' +
+    escapeHtml(v) +
+    '" data-act="scSetOpt" data-on="change" data-args="' +
+    k +
+    ',$el" style="padding:3px 6px" />';
+  let h =
+    '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:10px;font-size:12.5px">' +
+    '<label data-tip="How far ahead each call is judged: its price on the call date vs this long after.">Judge each call after ' +
+    sel +
+    "</label>" +
+    '<label data-tip="Only grade calls made in this date range (leave empty for all).">Calls from ' +
+    dateIn("from", opts.from) +
+    " to " +
+    dateIn("to", opts.to) +
+    "</label>" +
+    (opts.from || opts.to
+      ? '<button class="btn sec2" style="padding:3px 10px" data-act="scSetOpt" data-args="reset,$el">All dates</button>'
       : "") +
-    (x.h.fv != null ? tRow("Fair value then", money(x.h.fv)) : "") +
-    note(
-      "This is the engine's EARLIEST rating for " +
-        escapeHtml(x.tk) +
-        " that is now at least 30 days old \u2014 the call being graded.",
-    );
-  // "Price then/now" cells: where the two prices came from.
-  const tipPrices = (x) =>
-    tHead("Prices \u00B7 " + escapeHtml(x.tk)) +
-    tRow("Price on " + escapeHtml(x.h.date), money(x.then)) +
-    tRow("Price now", money(x.now)) +
-    tRule() +
-    tRow(
-      "<b>Change</b>",
-      '<b class="' + cls(x.ret) + '">' + pctS(x.ret) + "</b>",
-    ) +
-    note(
-      "Closes come from the daily repo price history (carried forward on non-trading days), so this updates hands-off. Price-only \u2014 excludes dividends &amp; fees.",
-    );
-  // "Change" cell: the raw return arithmetic spelled out.
-  const tipChange = (x) =>
-    tHead("Change since the call \u00B7 " + escapeHtml(x.tk)) +
-    tRow("Price then", money(x.then)) +
-    tRow("Price now", money(x.now)) +
-    tRule() +
-    tRow(
-      "(" +
-        money(x.now) +
-        " \u2212 " +
-        money(x.then) +
-        ") \u00F7 " +
-        money(x.then),
-      '<b class="' + cls(x.ret) + '">' + pctS(x.ret) + "</b>",
-    ) +
-    note(
-      "The stock's own price move over " +
-        ageOf(x.h.date) +
-        " days. It does NOT yet say if the signal was good \u2014 for that, see \u201Cvs bench\u201D.",
-    );
-  // "vs bench" cell: the whole point - excess vs same-start-date peers.
-  const tipBench = (x) => {
-    if (x.excess == null)
-      return (
-        tHead("vs bench \u00B7 " + escapeHtml(x.tk)) +
-        note(
-          "No benchmark available for the start date " +
-            escapeHtml(x.h.date) +
-            ".",
-        )
-      );
-    const bd = benchByDate[x.h.date];
-    const peers = bd ? bd.n : 0;
-    const good =
-      (x.bucket === "buy" && x.excess > 0) ||
-      (x.bucket === "sell" && x.excess < 0);
-    const verdict =
-      x.bucket === "buy"
-        ? x.excess > 0
-          ? "Good call \u2014 this Buy beat the market."
-          : "This Buy trailed the market."
-        : x.bucket === "sell"
-          ? x.excess < 0
-            ? "Good call \u2014 this Sell/Trim lagged the market (right to avoid)."
-            : "This Sell/Trim actually rose vs the market."
-          : "Hold/Wait \u2014 no action was implied.";
-    return (
-      tHead("vs bench \u00B7 " + escapeHtml(x.tk)) +
-      tRow(
-        "This name's change",
-        '<span class="' + cls(x.ret) + '">' + pctS(x.ret) + "</span>",
-      ) +
-      tRow(
-        "Avg of " +
-          peers +
-          " name" +
-          (peers === 1 ? "" : "s") +
-          " from " +
-          escapeHtml(x.h.date),
-        '<span class="' +
-          cls(x.bench) +
-          '">' +
-          (x.bench != null ? pctS(x.bench) : "\u2014") +
-          "</span>",
-      ) +
-      tRule() +
-      tRow(
-        "<b>Excess (value-add)</b>",
-        '<b class="' +
-          cls(x.excess) +
-          '">' +
-          pctS(x.ret) +
-          " \u2212 " +
-          pctS(x.bench) +
-          " = " +
-          pctS(x.excess) +
-          "</b>",
-      ) +
-      note(
-        "Every name snapshotted on " +
-          escapeHtml(x.h.date) +
-          " forms the benchmark (a \u201Ctypical stock starting that day\u201D), so this isolates the SIGNAL from the market's drift. " +
-          (good ? "\u2705 " : "\u26A0\uFE0F ") +
-          verdict,
+    '<label data-tip="Add calls rebuilt from the daily price history for dates before this browser started recording. They use today\'s fundamentals, so treat them as estimates."><input type="checkbox" data-act="scSetOpt" data-on="change" data-args="estimates,$el"' +
+    (opts.estimates ? " checked" : "") +
+    " /> Include estimated past calls</label>" +
+    "</div>";
+
+  if (opts.estimates && nEst) {
+    h +=
+      '<div style="border-left:3px solid var(--warn);background:var(--panel2);padding:8px 12px;border-radius:6px;margin-bottom:10px;font-size:12.5px;line-height:1.45">' +
+      "\u26A0\uFE0F <b>" +
+      nEst +
+      "</b> of the " +
+      res.judged.length +
+      " graded calls are <b>estimates</b> (dates before " +
+      escapeHtml(firstRec || "this browser started recording") +
+      "), rebuilt from each day's close with <b>today's</b> fundamentals. They know about earnings published later, so they can flatter the engine. Untick \u201CInclude estimated past calls\u201D to see recorded calls only." +
+      "</div>";
+  }
+
+  if (!res.judged.length) {
+    const nextReady = calls
+      .map((c) => c.date)
+      .filter(
+        (d) => (!opts.from || d >= opts.from) && (!opts.to || d <= opts.to),
       )
-    );
-  };
-  // Bucket card now shows raw avg AND excess-vs-benchmark (the value-add).
-  const aggCard = (label, b, tip) => {
-    const ex = exAvg(b);
-    return (
-      `<div class="card nis-cell" data-tip="${tipRef(tip)}" style="cursor:help">` +
-      `<div class="label">${label} <span class="mini">(${b.n})</span></div>` +
-      `<div class="value ${b.n ? cls(avg(b)) : ""}">${b.n ? pctS(avg(b)) : "\u2014"}</div>` +
-      `<div class="mini" style="margin-top:2px">vs bench: <span class="${ex != null ? cls(ex) : ""}">${ex != null ? pctS(ex) : "\u2014"}</span></div>` +
-      `</div>`
-    );
-  };
-  // \u2500\u2500 PLAIN-ENGLISH VERDICT \u2500\u2500
-  // Turn the buy/sell excess numbers into a one-line "is the engine working?"
-  // takeaway, so the user doesn't have to interpret the cards themselves.
-  // Buy is "good" when its excess is positive (beat the market); Sell is "good"
-  // when its excess is NEGATIVE (the names it flagged lagged the market).
-  const buyEx = exAvg(agg.buy);
-  const sellEx = exAvg(agg.sell);
-  const buyGood = buyEx != null && buyEx > 0.005; // beat market by >0.5pt
+      .sort()[0];
+    const when = nextReady ? SC.addDays(nextReady, H) : null;
+    h +=
+      '<div class="mini" style="color:var(--muted)">' +
+      (calls.length
+        ? "No call in this range is " +
+          hName +
+          " old yet" +
+          (res.waiting ? " (" + res.waiting + " waiting)" : "") +
+          "." +
+          (when
+            ? " The first one can be graded around <b>" +
+              escapeHtml(when) +
+              "</b>."
+            : "") +
+          " Try a shorter horizon or a wider date range."
+        : "No signal calls yet. Open the Signals tab on a few days so calls get recorded" +
+          (opts.estimates
+            ? ""
+            : ", or tick \u201CInclude estimated past calls\u201D") +
+          ".") +
+      "</div>";
+    host.innerHTML = h;
+    return;
+  }
+
+  // -- Verdict --
+  const exAvg = (b) => (b.exN ? b.exSum / b.exN : null);
+  const avg = (b) => (b.n ? b.sum / b.n : null);
+  const hitRate = (b) => (b.exN ? b.hits / b.exN : null);
+  const buyEx = exAvg(res.agg.buy);
+  const sellEx = exAvg(res.agg.sell);
+  const buyGood = buyEx != null && buyEx > 0.005;
   const buyBad = buyEx != null && buyEx < -0.005;
-  const sellGood = sellEx != null && sellEx < -0.005; // flagged names lagged
+  const sellGood = sellEx != null && sellEx < -0.005;
   const sellBad = sellEx != null && sellEx > 0.005;
   const goods = (buyGood ? 1 : 0) + (sellGood ? 1 : 0);
   const bads = (buyBad ? 1 : 0) + (sellBad ? 1 : 0);
   let verdictTxt, verdictColor;
   if (buyEx == null && sellEx == null) {
     verdictTxt =
-      "Not enough judged Buy/Sell calls yet to grade the engine \u2014 check back as more calls pass 30 days.";
+      "Not enough graded Buy or Sell calls in this range to judge the engine yet.";
     verdictColor = "var(--text2)";
   } else if (goods && !bads) {
     verdictTxt =
-      "\u2705 The engine is adding value so far: " +
-      (buyGood ? "Buy-rated names beat the market by " + pctS(buyEx) : "") +
+      "\u2705 Over " +
+      hName +
+      ", the engine added value: " +
+      (buyGood
+        ? "Buy-rated names beat the same-day average by " + pctS(buyEx)
+        : "") +
       (buyGood && sellGood ? ", and " : "") +
       (sellGood
-        ? "Sell/Trim names lagged it by " + pctS(sellEx) + " (correct)"
+        ? "Sell/Trim names trailed it by " + pctS(sellEx) + " (correct)"
         : "") +
-      ". Treat the engine's calls as a credible signal \u2014 but still size positions with the Rebalance tab.";
+      ". Still size positions with the Rebalance tab.";
     verdictColor = "var(--success)";
   } else if (bads && !goods) {
     verdictTxt =
-      "\u26A0\uFE0F The engine is NOT adding value over this sample: " +
-      (buyBad ? "Buy-rated names trailed the market by " + pctS(buyEx) : "") +
-      (buyBad && sellBad ? ", and " : "") +
-      (sellBad
-        ? "Sell/Trim names actually rose " + pctS(sellEx) + " vs the market"
+      "\u26A0\uFE0F Over " +
+      hName +
+      ", the engine did NOT add value: " +
+      (buyBad
+        ? "Buy-rated names trailed the same-day average by " + pctS(buyEx)
         : "") +
-      ". Lean on your own judgement and don't follow the signals mechanically.";
+      (buyBad && sellBad ? ", and " : "") +
+      (sellBad ? "Sell/Trim names beat it by " + pctS(sellEx) : "") +
+      ". Use your own judgement rather than following the signals.";
     verdictColor = "var(--error)";
   } else {
     verdictTxt =
-      "\u2696\uFE0F Mixed so far: " +
-      "Buy calls are " +
-      (buyEx != null ? pctS(buyEx) + " vs market" : "n/a") +
-      ", Sell calls are " +
-      (sellEx != null ? pctS(sellEx) + " vs market" : "n/a") +
-      ". The edge is small on this sample \u2014 use the signals as one input, not a rule. More history makes this clearer.";
+      "\u2696\uFE0F Mixed over " +
+      hName +
+      ": Buy calls " +
+      (buyEx != null ? pctS(buyEx) : "n/a") +
+      " vs the same-day average, Sell calls " +
+      (sellEx != null ? pctS(sellEx) : "n/a") +
+      ". The edge is small here; use the signals as one input, not a rule.";
     verdictColor = "var(--warn)";
   }
-
-  let h =
-    '<div style="font-weight:700;margin-bottom:6px">\uD83D\uDCC8 Signal outcomes <span class="mini" style="font-weight:400;color:var(--text2)">\u2014 price change since each call (\u2265 30 days old, earliest call per name). "vs bench" = excess over the average name from the same start date.</span></div>';
-  // Verdict banner: the single most useful line on the page.
   h +=
     '<div style="border-left:3px solid ' +
     verdictColor +
     ';background:var(--panel2);padding:9px 12px;border-radius:6px;margin-bottom:10px;font-size:13px;line-height:1.45">' +
     verdictTxt +
     "</div>";
-  // Collapsible "how to read this" so it's explicit without cluttering.
   h +=
     '<details style="margin-bottom:12px;font-size:12.5px;line-height:1.5">' +
-    '<summary style="cursor:pointer;color:var(--primary2);font-weight:600">\u2753 How to read this / what to do</summary>' +
+    '<summary style="cursor:pointer;color:var(--primary2);font-weight:600">\u2753 How to read this</summary>' +
     '<div style="color:var(--text2);margin-top:8px">' +
-    "<b>What this tab is.</b> A report card that grades the Signals engine on its OWN past calls. It is <b>not</b> a to-do list of trades \u2014 it tells you <i>how much to trust</i> the Buy/Hold/Sell ratings you see on the Signals tab.<br><br>" +
-    "<b>How a call is graded.</b> When a ticker is first rated (Buy, Hold, or Sell), that date + price is saved. Once the call is \u2265 30 days old, the tab compares its price then vs now, and subtracts the return of the <i>average</i> stock that started the same day. That difference is <b>\u201Cvs bench\u201D</b> \u2014 the part due to the signal, not the whole market drifting.<br><br>" +
-    "<b>The three cards (the important part):</b><br>" +
-    "\u2022 <b>Buy-rated</b> \u2014 you want <b>vs bench positive</b> (the engine's buys beat the market).<br>" +
-    "\u2022 <b>Sell/Trim</b> \u2014 you want <b>vs bench negative</b> (the names it told you to sell/trim did worse than the market \u2014 so avoiding them was right).<br>" +
-    "\u2022 <b>Hold/Wait</b> \u2014 expected to sit near the market (near 0). No action implied.<br><br>" +
-    "<b>What to actually do:</b><br>" +
-    "1. Read the green/amber/red verdict line above \u2014 it already summarises whether the engine is earning its keep.<br>" +
-    "2. If it\u2019s <b>green</b>, you can lean on the Signals tab\u2019s ratings with more confidence when picking buys/trims (then size them in <b>Rebalance</b>).<br>" +
-    "3. If it\u2019s <b>red/amber</b>, treat the ratings as just one opinion and rely more on your own view + fair-value gap.<br>" +
-    "4. Scan the table for outliers: a Buy with a big <b>negative</b> vs bench, or a Sell that <b>rose</b> a lot, is a call the engine got wrong \u2014 worth a closer look on that name.<br><br>" +
-    "<b>Caveats.</b> Price-only (ignores dividends &amp; fees), each name counts once (its earliest \u2265 30-day call), and small samples are noisy \u2014 a handful of calls isn\u2019t proof. It grades the engine; it does <b>not</b> feed the Rebalance math." +
+    "<b>What it grades.</b> Every call the engine made (Buy, Hold or Sell), on every call date in the range, not just one starting date. Each call is judged on its own window: the price on the call date vs the price <b>" +
+    hName +
+    "</b> later. Change the horizon and dates above to look at different periods.<br><br>" +
+    "<b>vs bench.</b> The call's return minus the average return of every name called on the same date, over the same window. That isolates the signal from the market moving.<br><br>" +
+    "<b>Hit rate.</b> The share of calls that were right vs that benchmark: a Buy that beat it, or a Sell/Trim that trailed it.<br><br>" +
+    "<b>Recorded vs estimated.</b> Recorded calls are what the engine actually said in this browser (one per name per week is used). Estimated calls rebuild older dates from each day's close with today's fundamentals, so they are optimistic.<br><br>" +
+    "<b>Caveats.</b> Price only (no dividends or fees), and small samples are noisy. This grades the engine; it doesn't feed the Rebalance math." +
     "</div></details>";
+
+  // -- Cards --
+  const card = (label, b, tip) =>
+    `<div class="card nis-cell" data-tip="${tipRef(tip)}" style="cursor:help">` +
+    `<div class="label">${label} <span class="mini">(${b.n})</span></div>` +
+    `<div class="value ${cls(avg(b))}">${b.n ? pctS(avg(b)) : "\u2014"}</div>` +
+    `<div class="mini" style="margin-top:2px">vs bench: <span class="${cls(exAvg(b))}">${pctS(exAvg(b))}</span>` +
+    (label === "Hold/Wait" ? "" : ` \u00B7 hit ${hitS(hitRate(b))}`) +
+    `</div></div>`;
+  const allAvg = res.all.n ? res.all.sum / res.all.n : null;
   h +=
     '<div class="grid kpis" style="margin-bottom:10px">' +
-    `<div class="card nis-cell" data-tip="${tipRef("Average price change of ALL judged names over their tracking windows - the market baseline the signal buckets are compared against.")}" style="cursor:help"><div class="label">Benchmark (all) <span class="mini">(${allN})</span></div><div class="value ${overallBench != null ? cls(overallBench) : ""}">${overallBench != null ? pctS(overallBench) : "\u2014"}</div></div>` +
-    aggCard(
+    `<div class="card nis-cell" data-tip="${tipRef("Average " + hName + " price change of every graded call - the market baseline.")}" style="cursor:help"><div class="label">All calls <span class="mini">(${res.all.n})</span></div><div class="value ${cls(allAvg)}">${pctS(allAvg)}</div><div class="mini" style="margin-top:2px">${nRec} recorded \u00B7 ${nEst} estimated</div></div>` +
+    card(
       "Buy-rated",
-      agg.buy,
-      "Average price change since the engine first rated these names Buy (\u2265 30 days ago), and the EXCESS over the average name from the same start date. Positive 'vs bench' means the Buy calls beat the typical stock - the signal added value.",
+      res.agg.buy,
+      "Average " +
+        hName +
+        " price change after a Buy call, and the excess over the same-day average. Positive vs bench and a hit rate above 50% mean the Buy calls worked.",
     ) +
-    aggCard(
+    card(
       "Hold/Wait",
-      agg.neutral,
-      "Average price change since these names were rated Hold/Wait/Avoid, and the excess vs the same-day benchmark.",
+      res.agg.neutral,
+      "Average " +
+        hName +
+        " change after Hold / Wait / Avoid calls. Expected to sit near the market.",
     ) +
-    aggCard(
+    card(
       "Sell/Trim",
-      agg.sell,
-      "Average price change since Sell/Trim, and the excess vs benchmark. NEGATIVE 'vs bench' is the engine being right (these underperformed the typical stock).",
+      res.agg.sell,
+      "Average " +
+        hName +
+        " change after a Sell/Trim call. NEGATIVE vs bench (and a high hit rate) means the engine was right to flag them.",
     ) +
     "</div>";
-  // Search box: filter the per-name table by ticker (client-side row hide/show
-  // via the delegated dispatcher, so typing keeps focus and needs no re-render).
+
+  // -- Per-ticker table --
+  const tipLatest = (s) => {
+    const x = s.latest;
+    return (
+      tHead("Latest graded call \u00B7 " + escapeHtml(s.ticker)) +
+      tRow("Rated", "<b>" + escapeHtml(x.label || x.sig || "\u2014") + "</b>") +
+      tRow(
+        "On",
+        escapeHtml(x.date) + (x.source === "estimate" ? " (estimate)" : ""),
+      ) +
+      tRow("Judged on", escapeHtml(x.end)) +
+      tRow("Price then", money(x.then)) +
+      tRow("Price " + hName + " later", money(x.after)) +
+      tRule() +
+      tRow("Change", '<b class="' + cls(x.ret) + '">' + pctS(x.ret) + "</b>") +
+      tRow(
+        "Same-day average (" + x.benchN + " names)",
+        '<span class="' + cls(x.bench) + '">' + pctS(x.bench) + "</span>",
+      ) +
+      tRow(
+        "<b>vs bench</b>",
+        '<b class="' + cls(x.excess) + '">' + pctS(x.excess) + "</b>",
+      ) +
+      note(
+        x.source === "estimate"
+          ? "Estimated call: that day's close with today's fundamentals."
+          : "Recorded call: what the engine said in this browser that day.",
+      )
+    );
+  };
+  const tipCalls = (s) =>
+    tHead("Graded calls \u00B7 " + escapeHtml(s.ticker)) +
+    tRow("Buy", s.buy) +
+    tRow("Hold/Wait", s.neutral) +
+    tRow("Sell/Trim", s.sell) +
+    tRule() +
+    tRow("Estimated", s.estimated + " of " + s.n);
   h +=
     '<div style="display:flex;align-items:center;gap:8px;margin:8px 0 6px">' +
     '<input id="scSearch" type="text" placeholder="\uD83D\uDD0D Search ticker\u2026" ' +
@@ -1659,68 +1689,83 @@ function renderSignalOutcomes() {
     "</div>";
   h +=
     '<div class="scroll"><table id="scTable" style="width:100%;font-size:12px"><thead><tr>' +
-    '<th class="l" data-tip="The name being graded. Each name appears once, judged on its earliest call that is now at least 30 days old.">Ticker</th>' +
-    '<th class="l" data-tip="What the engine rated this name on the call date (Buy / Hold / Sell, etc.). Hover a row\'s badge for the full detail.">Call</th>' +
-    '<th data-tip="The date the call was made (and prices were snapshotted).">On</th>' +
-    '<th data-tip="Share price on the call date (close from the daily price history).">Price then</th>' +
-    '<th data-tip="Latest known share price now.">Price now</th>' +
-    '<th data-tip="Raw price change from the call date to now (price only, excludes dividends and fees).">Change</th>' +
-    '<th data-tip="Excess return over the average name from the same start date - the signal\'s value-add.">vs bench</th></tr></thead><tbody>';
-  for (const x of rows) {
+    '<th class="l">Ticker</th>' +
+    '<th data-tip="Graded calls for this name in the range (hover for the Buy/Hold/Sell split).">Calls</th>' +
+    '<th class="l" data-tip="The most recent call whose ' +
+    hName +
+    ' window has passed.">Latest graded call</th>' +
+    "<th data-tip=\"That call's price change over " +
+    hName +
+    '.">Its change</th>' +
+    '<th data-tip="Average ' +
+    hName +
+    " price change over all this name's graded calls.\">Avg change</th>" +
+    '<th data-tip="Average excess over the same-day average across this name\'s calls.">Avg vs bench</th>' +
+    "<th data-tip=\"Share of this name's Buy and Sell/Trim calls that were right vs the benchmark (Hold calls aren't counted).\">Hit rate</th>" +
+    "</tr></thead><tbody>";
+  for (const s of per) {
+    const x = s.latest;
     h +=
-      // Ticker: logo badge + clickable name -> full company detail (same as Signals)
       '<tr class="sc-row" data-sc-tk="' +
-      escapeHtml(x.tk) +
+      escapeHtml(s.ticker) +
       '"><td class="l" style="cursor:pointer" data-tip="Click for full company details" data-act="showCompanyDetail" data-args="' +
-      escapeHtml(x.tk) +
+      escapeHtml(s.ticker) +
       '" data-stop="true">' +
-      tickerBadge(x.tk) +
+      tickerBadge(s.ticker) +
       '<b style="color:var(--primary2)">' +
-      escapeHtml(x.tk) +
-      "</b>" +
-      // Call badge (hover: what was rated, when, how old)
-      '</td><td class="l nis-cell" style="cursor:help" data-tip="' +
-      tipRef(tipCall(x)) +
-      '"><span class="badge ' +
-      (x.h.sig || "") +
-      '">' +
-      escapeHtml(x.h.label || x.h.sig || "\u2014") +
-      '</span> <span style="color:var(--muted)">\u24D8</span></td>' +
-      // On (call date) - shares the "call" tooltip
+      escapeHtml(s.ticker) +
+      "</b></td>" +
       '<td class="nis-cell" style="cursor:help" data-tip="' +
-      tipRef(tipCall(x)) +
+      tipRef(tipCalls(s)) +
       '">' +
-      escapeHtml(x.h.date) +
+      s.n +
       "</td>" +
-      // Price then / Price now (hover: source of each price)
-      '<td class="nis-cell" style="cursor:help" data-tip="' +
-      tipRef(tipPrices(x)) +
+      '<td class="l nis-cell" style="cursor:help" data-tip="' +
+      tipRef(tipLatest(s)) +
+      '"><span class="badge ' +
+      escapeHtml(x.sig || "") +
       '">' +
-      money(x.then) +
-      '</td><td class="nis-cell" style="cursor:help" data-tip="' +
-      tipRef(tipPrices(x)) +
-      '">' +
-      money(x.now) +
-      // Change (hover: raw-return arithmetic)
-      '</td><td class="nis-cell ' +
+      escapeHtml(x.label || x.sig || "\u2014") +
+      '</span> <span class="mini" style="color:var(--text2)">' +
+      escapeHtml(x.date) +
+      (x.source === "estimate" ? " \u00B7 est." : "") +
+      "</span></td>" +
+      '<td class="nis-cell ' +
       cls(x.ret) +
       '" style="cursor:help" data-tip="' +
-      tipRef(tipChange(x)) +
+      tipRef(tipLatest(s)) +
       '">' +
       pctS(x.ret) +
-      // vs bench (hover: excess = this - peers, with verdict)
-      '</td><td class="nis-cell ' +
-      (x.excess != null ? cls(x.excess) : "") +
-      '" style="cursor:help" data-tip="' +
-      tipRef(tipBench(x)) +
+      "</td>" +
+      '<td class="' +
+      cls(s.avgRet) +
       '">' +
-      (x.excess != null ? pctS(x.excess) : "\u2014") +
-      ' <span style="color:var(--muted)">\u24D8</span>' +
+      pctS(s.avgRet) +
+      "</td>" +
+      '<td class="' +
+      cls(s.avgEx) +
+      '">' +
+      pctS(s.avgEx) +
+      "</td>" +
+      "<td>" +
+      hitS(s.hitRate) +
+      (s.graded
+        ? ' <span class="mini" style="color:var(--muted)">(' +
+          s.graded +
+          ")</span>"
+        : "") +
       "</td></tr>";
   }
   h += "</tbody></table></div>";
   h +=
-    '<div class="mini" style="margin-top:6px;color:var(--muted)">Price-only change (excludes dividends &amp; fees). "vs bench" compares each call to the average name from the same start date, isolating the signal\'s value-add. A rough scorecard for the signal engine, not a P&amp;L.</div>';
+    '<div class="mini" style="margin-top:6px;color:var(--muted)">Price-only change over ' +
+    hName +
+    " (excludes dividends &amp; fees), using closes up to " +
+    escapeHtml(res.last || "") +
+    (res.waiting
+      ? ". " + res.waiting + " newer call(s) wait for their window to pass"
+      : "") +
+    ". A rough report card for the signal engine, not a P&amp;L.</div>";
   host.innerHTML = h;
 }
 // Scorecard search: hide/show table rows whose ticker doesn't match the query.

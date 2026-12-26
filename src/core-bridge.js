@@ -19,6 +19,7 @@ import * as dividendForecast from "./core/dividend-forecast.js";
 import * as valueHistory from "./core/value-history.js";
 import * as signalMath from "./core/signal-math.js";
 import * as portfolioModel from "./core/portfolio-model.js";
+import * as signalScorecard from "./core/signal-scorecard.js";
 import {
   FP_DEFAULT,
   FP_PEA_DEFAULT,
@@ -44,6 +45,7 @@ globalThis.__core = {
   valueHistory,
   signalMath,
   portfolioModel,
+  signalScorecard,
   defaults: {
     FP_DEFAULT,
     FP_PEA_DEFAULT,
