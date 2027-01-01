@@ -1,6 +1,6 @@
 {
  "_source": "tradingview:morocco + asfim:opcvm",
- "_fetched": "2027-01-01T01:22:31.985Z",
+ "_fetched": "2027-01-01T03:49:24.263Z",
  "_count": 88,
  "records": [
   {
@@ -478,18 +478,14 @@
    "high": 34.89,
    "pb": 0.542337116877903,
    "divy": 0,
-   "roe": -0.16048995859429302,
-   "eps": -4.8703,
-   "bvps": 31.73303,
    "dps": 0,
    "fcf": -7.930622981956316,
    "revenue": 275923084.45,
    "shares": 5265000,
-   "epsGrowth": -5.469805433186491,
-   "fcfFy": 0,
+   "fcfFy": 1,
    "company": "Cartier Saada SA",
    "tvSector": "Consumer Non-Durables",
-   "netdebt": 23.469224129408428
+   "netdebt": null
   },
   {
    "ticker": "CSR",
